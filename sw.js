@@ -1,5 +1,5 @@
 // Guarda a "casca" do app para abrir rápido; dados sempre vêm do servidor.
-const CACHE = 'ritmo-v5';
+const CACHE = 'ritmo-v8';
 const ARQUIVOS = ['./', 'estilo.css', 'config.js', 'lib/core.js', 'dados.js', 'regras.js', 'app.js', 'icone-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== CACHE).map(n => caches.delete(n)))).then(() => self.clients.claim())));

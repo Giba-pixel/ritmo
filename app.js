@@ -63,7 +63,7 @@ TELAS.inicio = () => {
   const min = doMes.reduce((a, x) => a + (x.tipo === 'corrida' ? x.dados.seg / 60 : x.dados.duracao_min || x.dados.min || 0), 0);
   const [v, rot] = semanas(r, () => 1);
   return topo('Olá, ' + S.user.nome.split(' ')[0], new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })) +
-    `<div class="card"><div class="topo"><h2>Meta da semana</h2><b style="color:var(--ac)">${feitos} de ${S.user.meta} dias</b></div><div class="dias" style="margin-top:10px">${semana.map((x, i) => `<div>${['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'][i]}<i style="${x.length ? 'background:var(--' + (x[0].tipo === 'corrida' ? 'c1' : x[0].tipo === 'musculacao' ? 'c2' : 'c3') + ')' : ''}" title="${x.length ? x.length + ' atividade(s)' : 'sem atividade'}"></i></div>`).join('')}</div></div>
+    proximaPesagem() + `<div class="card"><div class="topo"><h2>Meta da semana</h2><b style="color:var(--ac)">${feitos} de ${S.user.meta} dias</b></div><div class="dias" style="margin-top:10px">${semana.map((x, i) => `<div>${['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'][i]}<i style="${x.length ? 'background:var(--' + (x[0].tipo === 'corrida' ? 'c1' : x[0].tipo === 'musculacao' ? 'c2' : 'c3') + ')' : ''}" title="${x.length ? x.length + ' atividade(s)' : 'sem atividade'}"></i></div>`).join('')}</div></div>
     <div class="grade"><div class="card"><div class="num" style="color:var(--c2)">${doMes.filter(x => x.tipo === 'musculacao').length}</div><div class="mu pq">treinos no mês</div></div><div class="card"><div class="num" style="color:var(--c1)">${br(doMes.filter(x => x.tipo === 'corrida').reduce((a, x) => a + x.dados.km, 0))}</div><div class="mu pq">km no mês</div></div><div class="card"><div class="num" style="color:var(--c3)">${Math.floor(min / 60)}h${String(Math.round(min % 60)).padStart(2, '0')}</div><div class="mu pq">tempo ativo</div></div></div>
     <div class="lin iguais"><a class="btn" href="#treino">${icone('treino')}Iniciar treino</a><a class="btn c1" href="#corrida">${icone('corrida')}Registrar corrida</a></div>
     <div class="duas"><div class="card col"><h2>Atividades por semana</h2>${barras(v, rot)}</div><div class="card"><h2>Últimas atividades</h2>${r.slice(0, 4).map(x => linhaReg(x)).join('') || vazio('Nada registrado ainda. Comece por um treino ou uma corrida.')}</div></div>`;
@@ -126,7 +126,7 @@ TELAS.corpo = () => {
       <div class="lin iguais"><a class="btn sec" href="#indicadores">Ver minha evolução</a><button class="btn sec" data-a="editarPesagem" data-id="${esc(p.id)}">Editar pesagem</button></div>` + (velha ? `<div class="card"><b style="color:var(--c3)">Pesagem antiga</b><div class="mu">Esta medição tem mais de 60 dias. Pese-se de novo antes de montar o treino.</div></div>` : '') +
       (ult.length > 1 ? `<div class="card col"><h2>Evolução do peso (kg)</h2>${barras(ult.map(x => x.dados.peso), ult.map(x => dataBR(x.data).slice(0, 5)))}</div>` : `<div class="card">${vazio('Com a próxima pesagem aparece o gráfico de evolução.')}</div>`)
       : `<div class="card">${vazio('Importe a imagem que o app da sua balança compartilha, ou digite os valores.')}</div>`) +
-    (p ? metas(d) : '') +
+    proximaPesagem() + (p ? situacao(d) + metas(d) : '') +
     `<div class="lin iguais"><a class="btn" href="#montar">${icone('treino')}Montar treino</a><a class="btn c1" href="#dieta">${icone('dieta')}Alimentação</a></div>`;
 };
 // evolução: campo, nome, unidade, sentido bom (-1 cair, 1 subir) e variação mínima que conta
@@ -151,8 +151,6 @@ function focos(atual, c) {
   if (atual.gorduraVisceral >= 10) f.push(['Conversar com um médico', 'A gordura visceral está alta. Vale uma avaliação antes de puxar a intensidade dos treinos.']);
   return f;
 }
-const sinal = (d, un) => (d > 0 ? '+' : '−') + br(Math.abs(d), 1) + (un === '%' ? (Math.abs(d) < 2 ? ' ponto' : ' pontos') : un ? ' ' + un : '');
-const linhaEvo = (x, cor) => `<div class="item"><div><b>${x.nome}</b><div class="mu pq">${br(x.a, 1)} → ${br(x.b, 1)} ${x.un}</div></div><b class="tag" style="color:var(--${cor});white-space:nowrap">${sinal(x.d, x.un)}</b></div>`;
 function metas(d) {
   if (!d.peso) return '';
   const meta = S.meta?.dados.peso, falta = meta ? d.peso - meta : 0, etapa = d.peso * .95;
@@ -164,6 +162,34 @@ function metas(d) {
         (falta > 0 && etapa > meta ? linha('Próxima etapa', `faltam ${br(d.peso - etapa, 1)} kg (−5% do peso)`, etapa) : '')) +
     `</div>${ref ? `<div class="mu pq">Referências: ${ref}</div>` : ''}<button class="btn sec mini" data-a="metaPeso">${meta ? 'Alterar meta' : 'Definir minha meta'}</button></div>`;
 }
+// onde a pesagem mais recente está fora da faixa; recalcula a cada pesagem nova
+function situacao(d) {
+  const sexo = S.meta?.dados.sexo, meta = S.meta?.dados.peso, itens = [];
+  const add = (nome, v, un, fora, alvo) => { if (v != null) itens.push({ nome, v, un, fora, alvo }); };
+  if (meta) add('Peso', d.peso, ' kg', d.peso - meta >= .5, `meta ${br(meta, 1)} kg`);
+  add('IMC', d.imc, '', d.imc >= 25 || d.imc < 18.5, 'faixa 18,5 a 24,9');
+  if (sexo) add('Gordura corporal', d.gordura, '%', d.gordura > (sexo === 'm' ? 20 : 30), `até ${sexo === 'm' ? 20 : 30}%`);
+  add('Gordura visceral', d.gorduraVisceral, '', d.gorduraVisceral >= 10, 'até 9');
+  if (sexo) add('Água corporal', d.agua, '%', d.agua < (sexo === 'm' ? 50 : 45), `a partir de ${sexo === 'm' ? 50 : 45}%`);
+  const linha = x => `<div class="item"><div><b>${x.nome}</b><div class="mu pq">${x.alvo}</div></div><b style="color:var(--${x.fora ? 'c3' : 'c1'});white-space:nowrap">${br(x.v, 1)}${x.un}</b></div>`;
+  const fora = itens.filter(x => x.fora), dentro = itens.filter(x => !x.fora);
+  return `<div class="card"><div class="topo"><h2 style="color:var(--c3)">Onde preciso melhorar hoje</h2><b style="color:var(--c3)">${fora.length}</b></div>${fora.map(linha).join('') || vazio('Tudo dentro da faixa nesta pesagem.')}` +
+    (dentro.length ? `<h2 style="color:var(--c1);margin-top:14px">Já está bom</h2>${dentro.map(linha).join('')}` : '') +
+    (sexo ? '' : `<div class="mu pq" style="margin:10px 0 6px">Para avaliar gordura e água, escolha:</div><div class="lin iguais"><button class="btn sec mini" data-a="sexo" data-v="m">Homem</button><button class="btn sec mini" data-a="sexo" data-v="f">Mulher</button></div>`) +
+    `<div class="mu pq" style="margin-top:8px">Faixas gerais para adultos, apenas como referência.</div></div>`;
+}
+// pesagem mensal: mesmo dia do mês seguinte ao da última
+function proximaPesagem() {
+  const ultima = S.pesagens[0];
+  if (!ultima) return '';
+  const [a, m, d] = ultima.data.split('-').map(Number), prox = new Date(a, m, Math.min(d, new Date(a, m + 1, 0).getDate()), 12);
+  const agora = new Date(); agora.setHours(12, 0, 0, 0);
+  const falta = Math.round((prox - agora) / 864e5), cor = falta > 0 ? 'ac' : 'c3';
+  const quando = falta > 1 ? `faltam ${falta} dias` : falta === 1 ? 'é amanhã' : falta === 0 ? 'é hoje' : `atrasada há ${-falta} dia${falta < -1 ? 's' : ''}`;
+  const dia = iso(prox).replace(/-/g, '');
+  const agenda = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent('Pesagem no Ritmo') + `&dates=${dia}T090000Z/${dia}T091500Z&recur=` + encodeURIComponent('RRULE:FREQ=MONTHLY') + '&details=' + encodeURIComponent('Pese-se em jejum e importe o relatório no app: ' + location.origin);
+  return `<div class="card col"${falta <= 0 ? ' style="border-color:var(--c3)"' : ''}><div class="topo"><div><div class="mu pq">Próxima pesagem</div><h2>${dataBR(iso(prox))}</h2></div><b style="color:var(--${cor});text-align:right">${quando}</b></div><a class="btn sec mini" href="${esc(agenda)}" target="_blank" rel="noopener">Lembrar na Google Agenda</a></div>`;
+}
 function constancia() {
   const ini = new Date(); ini.setDate(ini.getDate() - 27);
   const r = S.registros.filter(x => x.data >= iso(ini)), dias = new Set(r.map(x => x.data)).size, meta = S.user.meta * 4;
@@ -172,12 +198,15 @@ function constancia() {
 function evolucao() {
   const [atual, anterior] = S.pesagens;
   if (!atual) return '';
-  if (!anterior) return metas(atual.dados) + constancia() + `<div class="card">${vazio('Com a segunda pesagem aparece onde você melhorou e onde precisa melhorar.')}</div>`;
+  if (!anterior) return situacao(atual.dados) + metas(atual.dados) + constancia() + `<div class="card">${vazio('Com a segunda pesagem aparece onde você melhorou e onde precisa melhorar.')}</div>`;
   const primeira = S.pesagens[S.pesagens.length - 1], desde = S.desdeInicio ? primeira : anterior, c = comparar(atual.dados, desde.dados);
-  const bloco = (t, cor, itens, nada) => `<div class="card"><div class="topo"><h2 style="color:var(--${cor})">${t}</h2><b style="color:var(--${cor})">${itens.length}</b></div>${itens.map(x => linhaEvo(x, cor)).join('') || vazio(nada)}</div>`;
+  // antes e agora em colunas; primeiro o que precisa melhorar
+  const curta = x => dataBR(x).slice(0, 5) + '/' + x.slice(2, 4);
+  const linhas = (t, cor, itens) => itens.length ? `<tr class="grupo"><th colspan="4" style="color:var(--${cor})">${t} (${itens.length})</th></tr>` + itens.map(x => `<tr><th scope="row">${x.nome}${x.un ? ` <span class="mu">${x.un}</span>` : ''}</th><td class="mu">${br(x.a, 1)}</td><td><b>${br(x.b, 1)}</b></td><td style="color:var(--${cor})"><b>${x.d > 0 ? '▲' : '▼'} ${br(Math.abs(x.d), 1)}</b></td></tr>`).join('') : '';
+  const tabela = `<div class="card"><table class="comparativo"><thead><tr><th>Indicador</th><th>${curta(desde.data)}</th><th>${curta(atual.data)}</th><th>Mudou</th></tr></thead><tbody>${linhas('Precisa melhorar', 'c3', c.atencao)}${linhas('Melhorou', 'c1', c.melhor)}</tbody></table></div>`;
   return (S.pesagens.length > 2 ? `<div class="lin iguais"><button class="btn sec mini ${S.desdeInicio ? '' : 'on'}" data-a="desde" data-v="">Desde a anterior</button><button class="btn sec mini ${S.desdeInicio ? 'on' : ''}" data-a="desde" data-v="1">Desde o início</button></div>` : '') +
-    `<div class="mu pq">Comparando ${dataBR(atual.data)} com ${dataBR(desde.data)}</div>
-    <div class="duas">${bloco('Onde melhorou', 'c1', c.melhor, 'Nada subiu desta vez. A próxima pesagem é a chance.')}${bloco('Onde precisa melhorar', 'c3', c.atencao, 'Nenhum indicador piorou.')}</div>` +
+    situacao(atual.dados) + `<div class="mu pq">Comparando ${dataBR(atual.data)} com ${dataBR(desde.data)}</div>
+    ${tabela}` +
     (c.estavel.length ? `<div class="mu pq">Sem mudança relevante: ${c.estavel.map(x => x.nome.toLowerCase()).join(', ')}.</div>` : '') +
     `<div class="card"><h2>Onde focar agora</h2>${focos(atual.dados, c).map(([t, d], i) => `<div class="item"><div><b>${i + 1}. ${t}</b><div class="mu pq">${d}</div></div></div>`).join('')}</div>
     <div class="duas">${metas(atual.dados)}${constancia()}</div>`;
@@ -375,7 +404,8 @@ const ACOES = {
     gravarTreino(null); await carregar(); location.hash = 'inicio'; aviso('Treino salvo. Bom trabalho!');
   },
   digitar: () => formPesagem({}, 'Digitar pesagem'),
-  metaPeso: () => abrir(`<h2>Minha meta de peso</h2><form class="col" data-form="metaPeso"><label>Quero chegar em (kg)<input name="peso" inputmode="decimal" required value="${S.meta ? String(S.meta.dados.peso).replace('.', ',') : ''}"></label><button class="btn">Salvar meta</button></form>`),
+  sexo: async b => { await salvar('planos', { id: S.meta?.id, data: hoje(), dados: { ...S.meta?.dados, tipo: 'meta', sexo: b.dataset.v } }); await carregar(); const y = scrollY; desenhar(); scrollTo(0, y); },
+  metaPeso: () => abrir(`<h2>Minha meta de peso</h2><form class="col" data-form="metaPeso"><label>Quero chegar em (kg)<input name="peso" inputmode="decimal" required value="${String(S.meta?.dados.peso || '').replace('.', ',')}"></label><button class="btn">Salvar meta</button></form>`),
   editarPesagem: b => { const p = S.pesagens.find(x => x.id === b.dataset.id); formPesagem({ ...p.dados, data: p.data }, 'Editar pesagem', p.id); },
   opcao: b => { S.opcoes.restricoes = $('#restr').value; S.opcoes[b.dataset.c] = b.dataset.c === 'dias' ? +b.dataset.v : b.dataset.v; S.sugestao = null; const y = scrollY; desenhar(); scrollTo(0, y); },
   gerar: () => { S.opcoes.restricoes = $('#restr').value; S.sugestao = montarTreino(S.opcoes, S.pesagens[0]); const y = scrollY; desenhar(); scrollTo(0, y); },
@@ -424,7 +454,7 @@ const FORMS = {
   metaPeso: async v => {
     const peso = num(v.peso);
     if (!(peso >= 30 && peso <= 250)) return aviso('Informe um peso em kg, por exemplo 75');
-    await salvar('planos', { id: S.meta?.id, data: hoje(), dados: { tipo: 'meta', peso } }); await atualizar(); aviso('Meta salva');
+    await salvar('planos', { id: S.meta?.id, data: hoje(), dados: { ...S.meta?.dados, tipo: 'meta', peso } }); await atualizar(); aviso('Meta salva');
   },
   pesagem: async (v, f) => {
     const dados = {};
