@@ -121,7 +121,7 @@ TELAS.corpo = () => {
     `<div class="lin iguais"><label class="btn" style="flex-direction:row;color:var(--on);font-size:13px">Foto ou print<input type="file" accept="image/*" data-arquivo="imagem" hidden></label><label class="btn sec" style="flex-direction:row;color:var(--tx);font-size:13px">Arquivo CSV<input type="file" accept=".csv,.txt,text/csv,text/plain" data-arquivo="csv" hidden></label><button class="btn sec mini" data-a="digitar">Digitar</button></div>
     <div class="mu pq">Só você vê seus dados de peso e alimentação dentro do app.</div>` +
     (p ? `<div class="grade">${METRICAS.map(([k, t, u, c]) => `<div class="card"><div class="num" style="font-size:17px;${c ? 'color:var(--' + c + ')' : ''}">${br(d[k], 2)}${d[k] != null ? u : ''}</div><div class="mu pq">${t}</div></div>`).join('')}</div>
-      <a class="btn sec" href="#indicadores">Ver minha evolução</a>` + (velha ? `<div class="card"><b style="color:var(--c3)">Pesagem antiga</b><div class="mu">Esta medição tem mais de 60 dias. Pese-se de novo antes de montar o treino.</div></div>` : '') +
+      <div class="lin iguais"><a class="btn sec" href="#indicadores">Ver minha evolução</a><button class="btn sec" data-a="editarPesagem" data-id="${esc(p.id)}">Editar pesagem</button></div>` + (velha ? `<div class="card"><b style="color:var(--c3)">Pesagem antiga</b><div class="mu">Esta medição tem mais de 60 dias. Pese-se de novo antes de montar o treino.</div></div>` : '') +
       (ult.length > 1 ? `<div class="card col"><h2>Evolução do peso (kg)</h2>${barras(ult.map(x => x.dados.peso), ult.map(x => dataBR(x.data).slice(0, 5)))}</div>` : `<div class="card">${vazio('Com a próxima pesagem aparece o gráfico de evolução.')}</div>`)
       : `<div class="card">${vazio('Importe a imagem que o app da sua balança compartilha, ou digite os valores.')}</div>`) +
     `<div class="lin iguais"><a class="btn" href="#montar">${icone('treino')}Montar treino</a><a class="btn c1" href="#dieta">${icone('dieta')}Alimentação</a></div>`;
@@ -177,7 +177,7 @@ function evolucao() {
 TELAS.indicadores = () => topo('Minha evolução', 'Indicadores') + evolucao() + `<h2>Todas as pesagens</h2>` + (S.pesagens.map((p, n) => `<details class="card"><summary><b>${dataBR(p.data)}</b> · ${br(p.dados.peso, 2)} kg</summary>
     ${CAMPOS.map(([k, t, u]) => p.dados[k] != null ? `<div class="item"><div class="mu">${t}</div><b>${br(p.dados[k], 2)} ${u}</b></div>` : '').join('')}
     ${TEXTOS.map(([k, t]) => p.dados[k] ? `<div class="item"><div class="mu">${t} (como veio da balança)</div><b>${esc(p.dados[k])}</b></div>` : '').join('')}
-    <button class="btn sec mini" data-a="apagar" data-id="${esc(p.id)}">Excluir pesagem</button></details>`).join('') || vazio('Nenhuma pesagem.')) +
+    <div class="lin iguais"><button class="btn mini" data-a="editarPesagem" data-id="${esc(p.id)}">Editar pesagem</button><button class="btn sec mini" data-a="apagar" data-id="${esc(p.id)}">Excluir pesagem</button></div></details>`).join('') || vazio('Nenhuma pesagem.')) +
   `<p class="mu pq">Balanças de bioimpedância dão estimativas. Referência da OMS para IMC: 18,5 a 24,9 peso normal; 25 a 29,9 sobrepeso; 30 ou mais obesidade.</p><a class="btn sec" href="#corpo">Voltar</a>`;
 
 const escolha = (titulo, campo, lista) => `<div><div class="mu pq">${titulo}</div><div class="lin iguais">${lista.map(x => `<button class="btn sec mini ${S.opcoes[campo] === x ? 'on' : ''}" aria-pressed="${S.opcoes[campo] === x}" data-a="opcao" data-c="${campo}" data-v="${x}">${x}</button>`).join('')}</div></div>`;
@@ -268,8 +268,8 @@ function editarFicha(id, userId) {
   S.editando = { id: f?.id, user_id: userId };
   abrir(`<h2>${f ? 'Editar ficha' : 'Nova ficha'}</h2><form class="col" data-form="ficha"><label>Nome da ficha<input name="nome" required value="${esc(d.nome)}"></label><div class="col" id="exs">${d.exercicios.map(linhaEx).join('')}</div><button type="button" class="btn sec" data-a="maisEx">+ Exercício</button><button class="btn">Salvar ficha</button></form><datalist id="lista-ex">${EXERCICIOS.map(e => `<option value="${e.nome}">`).join('')}</datalist>`);
 }
-function formPesagem(v, origem) {
-  abrir(`<h2>${origem}</h2><form class="col" data-form="pesagem"><label>Data da pesagem<input type="date" name="data" required value="${esc(v.data || hoje())}" max="${hoje()}"></label><div class="grade">${CAMPOS.map(([k, t, u, a, b]) => `<label>${t}${u ? ' (' + u + ')' : ''}<input name="${k}" inputmode="decimal" value="${v[k] != null ? String(v[k]).replace('.', ',') : ''}" data-min="${a}" data-max="${b}"></label>`).join('')}</div>${TEXTOS.map(([k, t]) => `<label>${t}<input name="${k}" value="${esc(v[k] || '')}" maxlength="30"></label>`).join('')}<button class="btn">Conferi, salvar</button></form>`);
+function formPesagem(v, origem, id = '') {
+  abrir(`<h2>${origem}</h2><form class="col" data-form="pesagem"><input type="hidden" name="id" value="${esc(id)}"><label>Data da pesagem<input type="date" name="data" required value="${esc(v.data || hoje())}" max="${hoje()}"></label><div class="grade">${CAMPOS.map(([k, t, u, a, b]) => `<label>${t}${u ? ' (' + u + ')' : ''}<input name="${k}" inputmode="decimal" value="${v[k] != null ? String(v[k]).replace('.', ',') : ''}" data-min="${a}" data-max="${b}"></label>`).join('')}</div>${TEXTOS.map(([k, t]) => `<label>${t}<input name="${k}" value="${esc(v[k] || '')}" maxlength="30"></label>`).join('')}<button class="btn">Conferi, salvar</button></form>`);
 }
 const carregarScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s); });
 // cada tamanho de imagem erra em linhas diferentes: lê três vezes e fica com o valor mais repetido
@@ -367,6 +367,7 @@ const ACOES = {
     gravarTreino(null); await carregar(); location.hash = 'inicio'; aviso('Treino salvo. Bom trabalho!');
   },
   digitar: () => formPesagem({}, 'Digitar pesagem'),
+  editarPesagem: b => { const p = S.pesagens.find(x => x.id === b.dataset.id); formPesagem({ ...p.dados, data: p.data }, 'Editar pesagem', p.id); },
   opcao: b => { S.opcoes.restricoes = $('#restr').value; S.opcoes[b.dataset.c] = b.dataset.c === 'dias' ? +b.dataset.v : b.dataset.v; S.sugestao = null; const y = scrollY; desenhar(); scrollTo(0, y); },
   gerar: () => { S.opcoes.restricoes = $('#restr').value; S.sugestao = montarTreino(S.opcoes, S.pesagens[0]); const y = scrollY; desenhar(); scrollTo(0, y); },
   usarSugestao: () => confirmar('Salvar? As fichas automáticas anteriores serão substituídas.', async () => {
@@ -416,7 +417,7 @@ const FORMS = {
     for (const [k, t, , min, max] of CAMPOS) if (v[k]) { const n = num(v[k]); if (n === null || n < min || n > max) return aviso('Valor fora do esperado em ' + t); dados[k] = n; }
     for (const [k] of TEXTOS) if (v[k]) dados[k] = v[k];
     if (!dados.peso) return aviso('Informe pelo menos o peso');
-    await salvar('pesagens', { data: v.data, dados }); await atualizar(); aviso('Pesagem salva');
+    await salvar('pesagens', { id: v.id || undefined, data: v.data, dados }); await atualizar(); aviso(v.id ? 'Pesagem corrigida' : 'Pesagem salva');
   },
   refeicao: async v => { const d = planoDados(), r = { nome: v.nome, itens: v.itens, troca: v.troca, kcal: num(v.kcal) || 0 }; S.ref >= 0 ? d.refeicoes[S.ref] = r : d.refeicoes.push(r); await salvarPlano(d); desenhar(); },
   convidar: async v => { const r = await api('convidar', v); S.pessoas = (await api('pessoas')).pessoas; desenhar(); ACOES.convite({ dataset: { id: S.pessoas.find(p => p.codigo === r.codigo).id } }); },
