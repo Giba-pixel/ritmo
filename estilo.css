@@ -74,3 +74,6 @@ iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px}
 .comparativo th:first-child{padding-left:0;text-align:left;white-space:normal;font-weight:600}
 .comparativo thead th{font-size:11px;color:var(--mu);white-space:nowrap}
 .comparativo .grupo th{padding-top:14px;font-weight:800}
+
+#rede{position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:9;background:var(--c3);color:var(--on);font-weight:700;font-size:12px;border-radius:20px;padding:3px 12px;white-space:nowrap;pointer-events:none}
+#rede[hidden]{display:none}

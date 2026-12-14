@@ -634,6 +634,15 @@ async function entrou() {
   if (location.hash.startsWith('#convite') || !location.hash) history.replaceState(null, '', '#inicio');
   await ir();
 }
+async function voltouRede() {
+  if (DEMO || !S.user) return;
+  await Offline.enviar();
+  await carregar();
+  if ($('#modal').hidden && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) desenhar();
+}
+addEventListener('online', () => voltouRede().catch(tratar));
+addEventListener('offline', () => Offline.mostrar());
+setInterval(() => { if (S.user && Offline.fila(S.user.id).length) voltouRede().catch(tratar); }, 30000);
 (async () => {
   try {
     const e = await api('estado');
