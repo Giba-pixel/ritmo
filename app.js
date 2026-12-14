@@ -121,12 +121,60 @@ TELAS.corpo = () => {
     `<div class="lin iguais"><label class="btn" style="flex-direction:row;color:var(--on);font-size:13px">Foto ou print<input type="file" accept="image/*" data-arquivo="imagem" hidden></label><label class="btn sec" style="flex-direction:row;color:var(--tx);font-size:13px">Arquivo CSV<input type="file" accept=".csv,.txt,text/csv,text/plain" data-arquivo="csv" hidden></label><button class="btn sec mini" data-a="digitar">Digitar</button></div>
     <div class="mu pq">Só você vê seus dados de peso e alimentação dentro do app.</div>` +
     (p ? `<div class="grade">${METRICAS.map(([k, t, u, c]) => `<div class="card"><div class="num" style="font-size:17px;${c ? 'color:var(--' + c + ')' : ''}">${br(d[k], 2)}${d[k] != null ? u : ''}</div><div class="mu pq">${t}</div></div>`).join('')}</div>
-      <a class="btn sec" href="#indicadores">Ver todos os indicadores</a>` + (velha ? `<div class="card"><b style="color:var(--c3)">Pesagem antiga</b><div class="mu">Esta medição tem mais de 60 dias. Pese-se de novo antes de montar o treino.</div></div>` : '') +
+      <a class="btn sec" href="#indicadores">Ver minha evolução</a>` + (velha ? `<div class="card"><b style="color:var(--c3)">Pesagem antiga</b><div class="mu">Esta medição tem mais de 60 dias. Pese-se de novo antes de montar o treino.</div></div>` : '') +
       (ult.length > 1 ? `<div class="card col"><h2>Evolução do peso (kg)</h2>${barras(ult.map(x => x.dados.peso), ult.map(x => dataBR(x.data).slice(0, 5)))}</div>` : `<div class="card">${vazio('Com a próxima pesagem aparece o gráfico de evolução.')}</div>`)
       : `<div class="card">${vazio('Importe a imagem que o app da sua balança compartilha, ou digite os valores.')}</div>`) +
     `<div class="lin iguais"><a class="btn" href="#montar">${icone('treino')}Montar treino</a><a class="btn c1" href="#dieta">${icone('dieta')}Alimentação</a></div>`;
 };
-TELAS.indicadores = () => topo('Indicadores', 'Histórico de pesagens') + (S.pesagens.map((p, n) => `<details class="card" ${n ? '' : 'open'}><summary><b>${dataBR(p.data)}</b> · ${br(p.dados.peso, 2)} kg</summary>
+// evolução: campo, nome, unidade, sentido bom (-1 cair, 1 subir) e variação mínima que conta
+const EVOLUCAO = [['peso', 'Peso', 'kg', -1, .5], ['imc', 'IMC', '', -1, .2], ['gordura', 'Gordura corporal', '%', -1, .3], ['massaGorda', 'Massa gorda', 'kg', -1, .3], ['gorduraVisceral', 'Gordura visceral', '', -1, .5], ['subcutanea', 'Gordura subcutânea', '%', -1, .3], ['idadeMetabolica', 'Idade metabólica', 'anos', -1, 1], ['musculo', 'Massa muscular', 'kg', 1, .3], ['massaMagra', 'Massa livre de gordura', 'kg', 1, .3], ['taxaMuscular', 'Taxa muscular', '%', 1, .3], ['esqueletico', 'Músculo esquelético', '%', 1, .3], ['proteina', 'Proteína', '%', 1, .3], ['agua', 'Água corporal', '%', 1, .5]];
+function comparar(atual, antes) {
+  const r = { melhor: [], atencao: [], estavel: [] };
+  for (const [k, nome, un, bom, min] of EVOLUCAO) {
+    const a = antes[k], b = atual[k];
+    if (a == null || b == null) continue;
+    // com IMC abaixo de 18,5 perder peso não é melhora
+    const sentido = (k === 'peso' || k === 'imc') && atual.imc < 18.5 ? 1 : bom, d = Math.round((b - a) * 10) / 10;
+    r[Math.abs(d) < min ? 'estavel' : d * sentido > 0 ? 'melhor' : 'atencao'].push({ k, nome, un, a, b, d });
+  }
+  return r;
+}
+function focos(atual, c) {
+  const ruim = k => c.atencao.some(x => x.k === k), f = [];
+  if (atual.gordura != null && (ruim('gordura') || ruim('massaGorda') || ruim('gorduraVisceral') || atual.imc >= 25)) f.push(['Baixar a gordura', 'Some pelo menos 150 minutos de caminhada ou corrida leve por semana e siga o plano alimentar.']);
+  if (ruim('musculo') || ruim('massaMagra') || ruim('taxaMuscular')) f.push(['Proteger o músculo', 'Faça musculação 3 vezes por semana e inclua proteína em todas as refeições.']);
+  else if (c.melhor.some(x => x.k === 'musculo')) f.push(['Manter o músculo que ganhou', 'Continue na musculação enquanto a gordura baixa.']);
+  if (ruim('agua')) f.push(['Beber mais água', 'Deixe uma garrafa por perto e beba ao longo do dia.']);
+  if (atual.gorduraVisceral >= 10) f.push(['Conversar com um médico', 'A gordura visceral está alta. Vale uma avaliação antes de puxar a intensidade dos treinos.']);
+  return f;
+}
+const sinal = (d, un) => (d > 0 ? '+' : '−') + br(Math.abs(d), 1) + (un === '%' ? (Math.abs(d) < 2 ? ' ponto' : ' pontos') : un ? ' ' + un : '');
+const linhaEvo = (x, cor) => `<div class="item"><div><b>${x.nome}</b><div class="mu pq">${br(x.a, 1)} → ${br(x.b, 1)} ${x.un}</div></div><b class="tag" style="color:var(--${cor});white-space:nowrap">${sinal(x.d, x.un)}</b></div>`;
+function metas(d) {
+  if (!d.peso || !d.imc || d.imc < 25) return '';
+  const altura2 = d.peso / d.imc, alvos = [['Próxima meta (−5% do peso)', d.peso * .95], ['IMC abaixo de 25', altura2 * 24.9]];
+  if (d.pesoIdeal) alvos.push(['Peso ideal da balança', d.pesoIdeal]);
+  return `<div class="card"><h2>Suas metas de peso</h2>${alvos.filter(x => x[1] < d.peso).map(([t, v]) => `<div class="item"><div><b>${t}</b><div class="mu pq">faltam ${br(d.peso - v, 1)} kg</div></div><b style="color:var(--ac)">${br(v, 1)} kg</b></div>`).join('')}</div>`;
+}
+function constancia() {
+  const ini = new Date(); ini.setDate(ini.getDate() - 27);
+  const r = S.registros.filter(x => x.data >= iso(ini)), dias = new Set(r.map(x => x.data)).size, meta = S.user.meta * 4;
+  return `<div class="card col"><h2>Constância nas últimas 4 semanas</h2><div class="grade"><div><div class="num" style="color:var(--ac)">${dias}/${meta}</div><div class="mu pq">dias ativos</div></div><div><div class="num" style="color:var(--c2)">${r.filter(x => x.tipo === 'musculacao').length}</div><div class="mu pq">musculação</div></div><div><div class="num" style="color:var(--c1)">${br(r.filter(x => x.tipo === 'corrida').reduce((a, x) => a + x.dados.km, 0))}</div><div class="mu pq">km corridos</div></div></div></div>`;
+}
+function evolucao() {
+  const [atual, anterior] = S.pesagens;
+  if (!atual) return '';
+  if (!anterior) return metas(atual.dados) + constancia() + `<div class="card">${vazio('Com a segunda pesagem aparece onde você melhorou e onde precisa melhorar.')}</div>`;
+  const primeira = S.pesagens[S.pesagens.length - 1], desde = S.desdeInicio ? primeira : anterior, c = comparar(atual.dados, desde.dados);
+  const bloco = (t, cor, itens, nada) => `<div class="card"><div class="topo"><h2 style="color:var(--${cor})">${t}</h2><b style="color:var(--${cor})">${itens.length}</b></div>${itens.map(x => linhaEvo(x, cor)).join('') || vazio(nada)}</div>`;
+  return (S.pesagens.length > 2 ? `<div class="lin iguais"><button class="btn sec mini ${S.desdeInicio ? '' : 'on'}" data-a="desde" data-v="">Desde a anterior</button><button class="btn sec mini ${S.desdeInicio ? 'on' : ''}" data-a="desde" data-v="1">Desde o início</button></div>` : '') +
+    `<div class="mu pq">Comparando ${dataBR(atual.data)} com ${dataBR(desde.data)}</div>
+    <div class="duas">${bloco('Onde melhorou', 'c1', c.melhor, 'Nada subiu desta vez. A próxima pesagem é a chance.')}${bloco('Onde precisa melhorar', 'c3', c.atencao, 'Nenhum indicador piorou.')}</div>` +
+    (c.estavel.length ? `<div class="mu pq">Sem mudança relevante: ${c.estavel.map(x => x.nome.toLowerCase()).join(', ')}.</div>` : '') +
+    `<div class="card"><h2>Onde focar agora</h2>${focos(atual.dados, c).map(([t, d], i) => `<div class="item"><div><b>${i + 1}. ${t}</b><div class="mu pq">${d}</div></div></div>`).join('')}</div>
+    <div class="duas">${metas(atual.dados)}${constancia()}</div>`;
+}
+TELAS.indicadores = () => topo('Minha evolução', 'Indicadores') + evolucao() + `<h2>Todas as pesagens</h2>` + (S.pesagens.map((p, n) => `<details class="card"><summary><b>${dataBR(p.data)}</b> · ${br(p.dados.peso, 2)} kg</summary>
     ${CAMPOS.map(([k, t, u]) => p.dados[k] != null ? `<div class="item"><div class="mu">${t}</div><b>${br(p.dados[k], 2)} ${u}</b></div>` : '').join('')}
     ${TEXTOS.map(([k, t]) => p.dados[k] ? `<div class="item"><div class="mu">${t} (como veio da balança)</div><b>${esc(p.dados[k])}</b></div>` : '').join('')}
     <button class="btn sec mini" data-a="apagar" data-id="${esc(p.id)}">Excluir pesagem</button></details>`).join('') || vazio('Nenhuma pesagem.')) +
@@ -331,6 +379,7 @@ const ACOES = {
   trocas: () => { S.troca = !S.troca; desenhar(); },
   refeicao: b => { const i = +b.dataset.i, r = planoDados().refeicoes[i] || { nome: '', itens: '', troca: '', kcal: '' }; S.ref = i; abrir(`<h2>Refeição</h2><form class="col" data-form="refeicao"><label>Nome<input name="nome" required value="${esc(r.nome)}"></label><label>Alimentos<textarea name="itens" rows="3" required>${esc(r.itens)}</textarea></label><label>Troca fácil<textarea name="troca" rows="2">${esc(r.troca)}</textarea></label><label>Calorias aproximadas<input name="kcal" inputmode="numeric" value="${esc(r.kcal)}"></label><button class="btn">Salvar</button></form>${i >= 0 ? '<button class="btn sec" data-a="tirarRefeicao">Excluir refeição</button>' : ''}`); },
   tirarRefeicao: async () => { const d = planoDados(); d.refeicoes.splice(S.ref, 1); d.feitos = {}; await salvarPlano(d); desenhar(); },
+  desde: b => { S.desdeInicio = !!b.dataset.v; const y = scrollY; desenhar(); scrollTo(0, y); },
   convite: b => { const p = S.pessoas.find(x => x.id === b.dataset.id); partilha('Convite de ' + p.nome, `Olá, ${p.nome.split(' ')[0]}! Seu acesso ao app Ritmo:\n${linkApp()}#convite-${p.codigo}\nE-mail: ${p.email}\nCódigo: ${p.codigo}\nAbra o link e crie sua senha.`); },
   mais: b => { const p = S.pessoas.find(x => x.id === b.dataset.id); S.alvo = p.id; abrir(`<h2>${esc(p.nome)}</h2><button class="btn sec" data-a="redefinir">Redefinir senha (gera novo código)</button><button class="btn sec" data-a="bloquear" data-v="${p.ativo ? '' : 1}">${p.ativo ? 'Bloquear acesso' : 'Liberar acesso'}</button>${p.pendente ? '<button class="btn sec" data-a="remover">Excluir cadastro</button>' : ''}`); },
   redefinir: () => confirmar('Redefinir a senha? A pessoa criará uma nova com o código.', async () => { await api('redefinirSenha', { userId: S.alvo }); await ir(); aviso('Novo código gerado. Toque em “Enviar convite”.'); }),
