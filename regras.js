@@ -95,9 +95,11 @@ function lerPesagem(texto) {
   let linhas = String(texto).split(/\r?\n/).filter(l => l.trim());
   // CSV com uma linha de títulos e outra de valores
   const sep = linhas[0] && [';', '\t', ','].find(s => linhas[0].split(s).length > 3);
-  if (sep && linhas[1]) { const v = linhas[linhas.length - 1].split(sep); linhas = linhas[0].split(sep).map((t, i) => `${t} ${v[i] ?? ''}`.replace(/"/g, '')); }
+  const csv = !!(sep && linhas[1]);
+  if (csv) { const v = linhas[linhas.length - 1].split(sep); linhas = linhas[0].split(sep).map((t, i) => `${t} ${v[i] ?? ''}`.replace(/"/g, '')); }
   else linhas = linhas.map(l => l.replace(/[;\t"]/g, ' '));
   linhas = linhas.map(l => l.replace(/(\d) ([.,]\d)/g, '$1$2').trim()); // "17 .6" -> "17.6"
+  linhas = linhas.map(l => l.replace(/\b(\d{2,3}) (\d{1,2})(?=\s?\S?cal\b)/i, '$1$2')); // TMB: "167 8kcal" -> "1678kcal"
   const limpas = linhas.map(l => semAcento(l).toLowerCase());
   const numero = s => { const m = /\d+(?:[.,]\d+)?/.exec(s); return m ? Math.floor(parseFloat(m[0].replace(',', '.')) * 100 + 1e-6) / 100 : null; };
   const out = {};
@@ -116,9 +118,25 @@ function lerPesagem(texto) {
     const a = limpas.findIndex(l => /taxa muscular/.test(l)), b = limpas.findIndex(l => /massa ossea/.test(l));
     if (a >= 0 && b > a) for (const l of limpas.slice(a + 1, b)) { const m = /(\d+(?:[.,]\d+)?)\s*%/.exec(l); if (m) { out.esqueletico = parseFloat(m[1].replace(',', '.')); break; } }
   }
+  // rótulo lido errado: usa a posição da linha, já que o relatório segue sempre a mesma ordem
+  const achados = CAMPOS.map(c => c[0]).filter(k => k !== 'pesoIdeal').concat('pesoIdeal').map(chave => {
+    const c = CAMPOS.find(x => x[0] === chave);
+    return { chave, min: c[3], max: c[4], linha: out[chave] === undefined ? -1 : limpas.findIndex(l => c[5].test(l)) };
+  });
+  achados.forEach((f, i) => {
+    if (out[f.chave] !== undefined) return;
+    let a = i - 1, b = i + 1;
+    while (a >= 0 && achados[a].linha < 0) a--;
+    while (b < achados.length && achados[b].linha < 0) b++;
+    if (a < 0 || b >= achados.length || achados[b].linha - achados[a].linha !== b - a) return;
+    const v = numero(limpas[achados[a].linha + i - a]);
+    if (v !== null && v >= f.min && v <= f.max) out[f.chave] = v;
+  });
+  // o relatório usa uma casa decimal (só o peso usa duas): descarta o "%" ou "kg" lido como algarismo
+  if (!csv) for (const k in out) if (k !== 'peso') out[k] = Math.floor(out[k] * 10 + 1e-6) / 10;
   for (const [chave, , re] of TEXTOS) {
     const i = limpas.findIndex(l => re.test(l));
-    if (i >= 0) { const m = re.exec(limpas[i]); const r = linhas[i].trim().slice(m.index + m[0].length).replace(/^[\s:|]+|[|]+$/g, '').trim(); if (/^\p{L}[\p{L} ]{2,30}$/u.test(r)) out[chave] = r; }
+    if (i >= 0) { const m = re.exec(limpas[i]); const r = linhas[i].trim().slice(m.index + m[0].length).replace(/^[\s:|]+|[|]+$/g, '').trim(); if (/^\p{L}[\p{L} -]{2,29}$/u.test(r)) out[chave] = r; }
   }
   const d = /(\d{2})\/(\d{2})\/(20\d{2})/.exec(texto);
   if (d) out.data = `${d[3]}-${d[2]}-${d[1]}`;

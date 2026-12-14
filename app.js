@@ -224,22 +224,52 @@ function formPesagem(v, origem) {
   abrir(`<h2>${origem}</h2><form class="col" data-form="pesagem"><label>Data da pesagem<input type="date" name="data" required value="${esc(v.data || hoje())}" max="${hoje()}"></label><div class="grade">${CAMPOS.map(([k, t, u, a, b]) => `<label>${t}${u ? ' (' + u + ')' : ''}<input name="${k}" inputmode="decimal" value="${v[k] != null ? String(v[k]).replace('.', ',') : ''}" data-min="${a}" data-max="${b}"></label>`).join('')}</div>${TEXTOS.map(([k, t]) => `<label>${t}<input name="${k}" value="${esc(v[k] || '')}" maxlength="30"></label>`).join('')}<button class="btn">Conferi, salvar</button></form>`);
 }
 const carregarScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s); });
+// cada tamanho de imagem erra em linhas diferentes: lê três vezes e fica com o valor mais repetido
+function juntarLeituras(leituras) {
+  const out = {};
+  for (const k of new Set(leituras.flatMap(Object.keys))) {
+    const vs = leituras.map(l => l[k]).filter(v => v !== undefined);
+    out[k] = vs.reduce((m, v) => vs.filter(x => x === v).length > vs.filter(x => x === m).length ? v : m);
+  }
+  return out;
+}
+function prepararImagem(img, largura) { // amplia e passa para tons de cinza
+  const k = Math.min(4, Math.max(1, largura / img.width)), c = document.createElement('canvas');
+  c.width = img.width * k; c.height = img.height * k;
+  const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height);
+  const px = g.getImageData(0, 0, c.width, c.height), q = px.data;
+  for (let i = 0; i < q.length; i += 4) q[i] = q[i + 1] = q[i + 2] = q[i] * .299 + q[i + 1] * .587 + q[i + 2] * .114;
+  g.putImageData(px, 0, 0);
+  return c;
+}
 async function lerImagem(arquivo) {
   if (window.RITMO.semLeitura) return formPesagem({}, 'A leitura de imagem funciona no app publicado. Aqui, digite os valores');
-  abrir('<h2>Lendo a imagem…</h2><p class="mu">Na primeira vez pode levar um minuto. A imagem não sai do seu aparelho.</p>');
+  abrir('<h2>Lendo a imagem…</h2><p class="mu" id="passo">Na primeira vez pode levar um minuto. A imagem não sai do seu aparelho.</p>');
   try {
     if (!window.Tesseract) await carregarScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
-    const img = await createImageBitmap(arquivo), k = Math.min(3, Math.max(1, 1600 / img.width)), c = document.createElement('canvas');
-    c.width = img.width * k; c.height = img.height * k;
-    const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height);
-    const px = g.getImageData(0, 0, c.width, c.height), q = px.data; // tons de cinza
-    for (let i = 0; i < q.length; i += 4) q[i] = q[i + 1] = q[i + 2] = q[i] * .299 + q[i + 1] * .587 + q[i + 2] * .114;
-    g.putImageData(px, 0, 0);
+    const img = await createImageBitmap(arquivo);
     const w = await Tesseract.createWorker('por');
     await w.setParameters({ tessedit_pageseg_mode: '6' });
-    const { data } = await w.recognize(c); await w.terminate();
-    const v = lerPesagem(data.text), n = CAMPOS.filter(x => v[x[0]] != null).length;
-    formPesagem(v, n ? `Li ${n} valores. Confira antes de salvar` : 'Não consegui ler. Digite os valores');
+    const leituras = [], larguras = [1600, 1200, 2000];
+    let cabecalho = '';
+    for (const [n, largura] of larguras.entries()) {
+      const p = document.getElementById('passo');
+      if (p) p.textContent = `Leitura ${n + 1} de ${larguras.length}. A imagem não sai do seu aparelho.`;
+      const c = prepararImagem(img, largura);
+      if (!n) { // o topo, com a data, é lido à parte
+        const t = document.createElement('canvas'); t.width = c.width; t.height = Math.round(Math.min(c.height, c.width * .28));
+        t.getContext('2d').drawImage(c, 0, 0);
+        cabecalho = (await w.recognize(t)).data.text;
+      }
+      const { data } = await w.recognize(c);
+      leituras.push(lerPesagem(data.text));
+    }
+    await w.terminate();
+    const v = juntarLeituras(leituras);
+    const d = /(\d{2})\/(\d{2})\/(20\d{2})/.exec(cabecalho);
+    if (d && !v.data) v.data = `${d[3]}-${d[2]}-${d[1]}`;
+    const faltam = CAMPOS.filter(x => v[x[0]] == null).map(x => x[1]), n = CAMPOS.length - faltam.length;
+    formPesagem(v, !n ? 'Não consegui ler. Digite os valores' : faltam.length ? `Li ${n} valores. Complete: ${faltam.join(', ')}` : `Li os ${n} valores. Confira antes de salvar`);
   } catch (e) { console.error(e); formPesagem({}, 'A leitura de imagem não funcionou aqui. Digite os valores'); }
 }
 
