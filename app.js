@@ -41,6 +41,8 @@ async function carregar() {
   const [r, f, p, pl] = await Promise.all(DEMO ? [] : ['registros', 'fichas', 'pesagens', 'planos'].map(l));
   if (DEMO) { S.registros = await l('registros'); S.fichas = await l('fichas'); S.pesagens = await l('pesagens'); S.plano = (await l('planos'))[0] || null; }
   else { S.registros = r; S.fichas = f; S.pesagens = p; S.plano = pl[0] || null; }
+  const todos = DEMO ? await l('planos') : pl;
+  S.plano = todos.find(x => x.dados.tipo !== 'meta') || null; S.meta = todos.find(x => x.dados.tipo === 'meta') || null;
   S.registros = S.registros.map(x => ({ ...x, tipo: x.dados.tipoReg }));
   S.fichas.sort((a, b) => a.dados.nome.localeCompare(b.dados.nome));
   S.pesagens.sort((a, b) => b.data.localeCompare(a.data));
@@ -124,6 +126,7 @@ TELAS.corpo = () => {
       <div class="lin iguais"><a class="btn sec" href="#indicadores">Ver minha evolução</a><button class="btn sec" data-a="editarPesagem" data-id="${esc(p.id)}">Editar pesagem</button></div>` + (velha ? `<div class="card"><b style="color:var(--c3)">Pesagem antiga</b><div class="mu">Esta medição tem mais de 60 dias. Pese-se de novo antes de montar o treino.</div></div>` : '') +
       (ult.length > 1 ? `<div class="card col"><h2>Evolução do peso (kg)</h2>${barras(ult.map(x => x.dados.peso), ult.map(x => dataBR(x.data).slice(0, 5)))}</div>` : `<div class="card">${vazio('Com a próxima pesagem aparece o gráfico de evolução.')}</div>`)
       : `<div class="card">${vazio('Importe a imagem que o app da sua balança compartilha, ou digite os valores.')}</div>`) +
+    (p ? metas(d) : '') +
     `<div class="lin iguais"><a class="btn" href="#montar">${icone('treino')}Montar treino</a><a class="btn c1" href="#dieta">${icone('dieta')}Alimentação</a></div>`;
 };
 // evolução: campo, nome, unidade, sentido bom (-1 cair, 1 subir) e variação mínima que conta
@@ -151,10 +154,15 @@ function focos(atual, c) {
 const sinal = (d, un) => (d > 0 ? '+' : '−') + br(Math.abs(d), 1) + (un === '%' ? (Math.abs(d) < 2 ? ' ponto' : ' pontos') : un ? ' ' + un : '');
 const linhaEvo = (x, cor) => `<div class="item"><div><b>${x.nome}</b><div class="mu pq">${br(x.a, 1)} → ${br(x.b, 1)} ${x.un}</div></div><b class="tag" style="color:var(--${cor});white-space:nowrap">${sinal(x.d, x.un)}</b></div>`;
 function metas(d) {
-  if (!d.peso || !d.imc || d.imc < 25) return '';
-  const altura2 = d.peso / d.imc, alvos = [['Próxima meta (−5% do peso)', d.peso * .95], ['IMC abaixo de 25', altura2 * 24.9]];
-  if (d.pesoIdeal) alvos.push(['Peso ideal da balança', d.pesoIdeal]);
-  return `<div class="card"><h2>Suas metas de peso</h2>${alvos.filter(x => x[1] < d.peso).map(([t, v]) => `<div class="item"><div><b>${t}</b><div class="mu pq">faltam ${br(d.peso - v, 1)} kg</div></div><b style="color:var(--ac)">${br(v, 1)} kg</b></div>`).join('')}</div>`;
+  if (!d.peso) return '';
+  const meta = S.meta?.dados.peso, falta = meta ? d.peso - meta : 0, etapa = d.peso * .95;
+  const linha = (t, sub, v) => `<div class="item"><div><b>${t}</b><div class="mu pq">${sub}</div></div><b style="color:var(--ac);white-space:nowrap">${br(v, 1)} kg</b></div>`;
+  const ref = [d.imc ? `IMC 25 ≈ ${br(d.peso / d.imc * 24.9, 1)} kg` : '', d.pesoIdeal ? `peso ideal da balança ${br(d.pesoIdeal, 1)} kg` : ''].filter(Boolean).join(' · ');
+  return `<div class="card col"><h2>Minha meta de peso</h2><div>` +
+    (!meta ? vazio('Defina o peso em que você quer chegar.') : Math.abs(falta) < .5 ? linha('Meta alcançada', 'Parabéns!', meta)
+      : linha('Quero chegar em', `faltam ${br(Math.abs(falta), 1)} kg · cerca de ${Math.ceil(Math.abs(falta) / .5)} semanas a 0,5 kg por semana`, meta) +
+        (falta > 0 && etapa > meta ? linha('Próxima etapa', `faltam ${br(d.peso - etapa, 1)} kg (−5% do peso)`, etapa) : '')) +
+    `</div>${ref ? `<div class="mu pq">Referências: ${ref}</div>` : ''}<button class="btn sec mini" data-a="metaPeso">${meta ? 'Alterar meta' : 'Definir minha meta'}</button></div>`;
 }
 function constancia() {
   const ini = new Date(); ini.setDate(ini.getDate() - 27);
@@ -333,7 +341,7 @@ const ACOES = {
   fechar, sim: async () => { const f = S.sim; fechar(); await f(); },
   entrada: b => { S.entrada = b.dataset.v; telaEntrada(); },
   exemplo: async () => { await criarExemplo(); await entrou(); },
-  sair: async () => { await api('sair'); S.user = null; S.registros = []; S.fichas = []; S.pesagens = []; S.plano = null; S.sugestao = null; location.hash = ''; desenhar(); },
+  sair: async () => { await api('sair'); S.user = null; S.registros = []; S.fichas = []; S.pesagens = []; S.plano = null; S.meta = null; S.sugestao = null; location.hash = ''; desenhar(); },
   tema: b => { Guarda.gravar(chave('tema'), b.dataset.v); desenhar(); },
   instalar: async () => { instalar.prompt(); instalar = null; },
   compartilhar: () => partilha('Compartilhar o app', `Conheça o Ritmo, meu app de treinos: ${linkApp()}\nO acesso é por convite: me passe seu e-mail que eu cadastro.`),
@@ -367,6 +375,7 @@ const ACOES = {
     gravarTreino(null); await carregar(); location.hash = 'inicio'; aviso('Treino salvo. Bom trabalho!');
   },
   digitar: () => formPesagem({}, 'Digitar pesagem'),
+  metaPeso: () => abrir(`<h2>Minha meta de peso</h2><form class="col" data-form="metaPeso"><label>Quero chegar em (kg)<input name="peso" inputmode="decimal" required value="${S.meta ? String(S.meta.dados.peso).replace('.', ',') : ''}"></label><button class="btn">Salvar meta</button></form>`),
   editarPesagem: b => { const p = S.pesagens.find(x => x.id === b.dataset.id); formPesagem({ ...p.dados, data: p.data }, 'Editar pesagem', p.id); },
   opcao: b => { S.opcoes.restricoes = $('#restr').value; S.opcoes[b.dataset.c] = b.dataset.c === 'dias' ? +b.dataset.v : b.dataset.v; S.sugestao = null; const y = scrollY; desenhar(); scrollTo(0, y); },
   gerar: () => { S.opcoes.restricoes = $('#restr').value; S.sugestao = montarTreino(S.opcoes, S.pesagens[0]); const y = scrollY; desenhar(); scrollTo(0, y); },
@@ -411,6 +420,11 @@ const FORMS = {
     const e = S.editando, antiga = (e.user_id ? S.fichasDe : S.fichas).find(x => x.id === e.id);
     await salvar('fichas', { id: e.id, user_id: e.user_id, dados: { nome: v.nome, origem: antiga?.dados.origem === 'auto' ? 'editada' : antiga?.dados.origem || 'manual', exercicios } });
     if (e.user_id) { fechar(); aviso('Ficha salva para a pessoa'); } else await atualizar();
+  },
+  metaPeso: async v => {
+    const peso = num(v.peso);
+    if (!(peso >= 30 && peso <= 250)) return aviso('Informe um peso em kg, por exemplo 75');
+    await salvar('planos', { id: S.meta?.id, data: hoje(), dados: { tipo: 'meta', peso } }); await atualizar(); aviso('Meta salva');
   },
   pesagem: async (v, f) => {
     const dados = {};
