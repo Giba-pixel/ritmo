@@ -90,11 +90,83 @@ TELAS.treinar = () => {
     <button class="btn" data-a="finalizar">Finalizar treino</button><button class="btn sec" data-a="descartar">Descartar</button>`;
 };
 
+/* ---------- corrida com GPS ---------- */
+// o estado fica salvo no aparelho para não se perder se a página recarregar
+let vigia = null, relogio = null, telaLigada = null, sinalGps = 'Procurando o GPS…';
+const gpsLer = () => Guarda.ler(chave('gps'));
+const gpsGravar = g => Guarda.gravar(chave('gps'), g);
+const gpsSegundos = g => Math.floor((g.acum + (g.inicio ? Date.now() - g.inicio : 0)) / 1000);
+function distancia(a, b) { // metros entre dois pontos (haversine)
+  const r = x => x * Math.PI / 180, h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lon - a.lon) / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(h));
+}
+function gpsPonto(pos) {
+  const g = gpsLer();
+  if (!g) return gpsDesligar();
+  const c = pos.coords, novo = { lat: c.latitude, lon: c.longitude, t: pos.timestamp };
+  if (c.accuracy > 30) sinalGps = `Sinal fraco (${Math.round(c.accuracy)} m). Vá para um lugar aberto.`;
+  else {
+    sinalGps = `GPS ok (precisão de ${Math.round(c.accuracy)} m)`;
+    if (g.inicio) {
+      if (!g.ultimo) g.ultimo = novo;
+      else {
+        const d = distancia(g.ultimo, novo), dt = (novo.t - g.ultimo.t) / 1000;
+        if (d >= Math.max(5, c.accuracy / 2)) { // parado, o GPS oscila: ignora passos muito curtos
+          if (dt > 0 && d / dt <= 8) g.metros += d; // acima de 8 m/s é salto do GPS
+          g.ultimo = novo;
+        }
+      }
+      gpsGravar(g);
+    }
+  }
+  gpsMostrar();
+}
+function gpsErro(e) {
+  sinalGps = e.code === 1 ? 'Localização bloqueada. Libere a permissão de localização deste site nas configurações do navegador.' : 'Sem sinal de GPS no momento.';
+  gpsMostrar();
+}
+async function manterTela() {
+  try { telaLigada = await navigator.wakeLock?.request('screen'); } catch (e) { telaLigada = null; }
+}
+function gpsLigar() {
+  if (!navigator.geolocation) return gpsErro({ code: 2 });
+  if (vigia === null) vigia = navigator.geolocation.watchPosition(gpsPonto, gpsErro, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+  if (!relogio) relogio = setInterval(gpsMostrar, 1000);
+  manterTela();
+}
+function gpsDesligar() {
+  if (vigia !== null) navigator.geolocation.clearWatch(vigia);
+  clearInterval(relogio); vigia = relogio = null; sinalGps = 'Procurando o GPS…';
+  telaLigada?.release().catch(() => {}); telaLigada = null;
+}
+function gpsMostrar() {
+  const g = gpsLer(), el = id => document.getElementById(id);
+  if (!g || !el('gps-km')) return;
+  const seg = gpsSegundos(g), km = g.metros / 1000;
+  el('gps-km').textContent = br(km, 2);
+  el('gps-tempo').textContent = tempo(seg);
+  el('gps-ritmo').textContent = km >= .05 ? tempo(Math.round(seg / km)) : '–';
+  el('gps-sinal').textContent = sinalGps;
+}
+function cartaoGps() {
+  const g = gpsLer();
+  if (!g) return `<div class="card col"><h2>Corrida com GPS</h2><div class="mu pq">O app mede distância, tempo e ritmo. Deixe a tela ligada e o app aberto durante a corrida.</div><button class="btn c1" data-a="gpsIniciar">${icone('corrida')}Iniciar corrida</button></div>`;
+  if (vigia === null) gpsLigar();
+  setTimeout(gpsMostrar);
+  return `<div class="card col"><div class="topo"><h2>${g.inicio ? 'Correndo' : 'Corrida pausada'}</h2><span class="tag" style="color:var(--${g.inicio ? 'c1' : 'c3'})">${g.inicio ? 'GPS ligado' : 'pausa'}</span></div>
+    <div style="text-align:center"><div class="num" style="font-size:56px;color:var(--c1)" id="gps-km">0</div><div class="mu">km</div></div>
+    <div class="lin iguais" style="text-align:center"><div><div class="num" id="gps-tempo">0:00</div><div class="mu pq">tempo</div></div><div><div class="num" id="gps-ritmo">–</div><div class="mu pq">ritmo (min/km)</div></div></div>
+    <div class="mu pq" id="gps-sinal" style="text-align:center">${esc(sinalGps)}</div>
+    <div class="lin iguais"><button class="btn sec" data-a="${g.inicio ? 'gpsPausar' : 'gpsRetomar'}">${g.inicio ? 'Pausar' : 'Retomar'}</button><button class="btn" data-a="gpsFinalizar">Finalizar e salvar</button></div>
+    <button class="btn sec mini" data-a="gpsDescartar">Descartar</button></div>`;
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && vigia !== null) manterTela(); });
+
 TELAS.corrida = () => {
   const c = S.registros.filter(x => x.tipo === 'corrida');
   const maior = Math.max(0, ...c.map(x => x.dados.km)), melhor = c.filter(x => x.dados.km >= 1).map(x => x.dados.seg / x.dados.km).sort((a, b) => a - b)[0];
   const [v, rot] = semanas(c, x => x.dados.km);
-  return topo('Corrida', 'Registrar atividade') + `<div class="duas"><form class="card col" data-form="corrida">
+  return topo('Corrida', 'Registrar atividade') + cartaoGps() + `<div class="duas"><form class="card col" data-form="corrida">
     <div class="lin iguais"><label>Distância (km)<input name="km" inputmode="decimal" placeholder="5,2" required></label><label>Tempo (min:seg)<input name="tempo" placeholder="31:12" required></label></div>
     <div class="lin iguais"><label>Tipo<select name="tipo"><option>Leve</option><option>Tiro</option><option>Longão</option><option>Prova</option></select></label><label>Data<input type="date" name="data" value="${hoje()}" max="${hoje()}" required></label></div>
     <label>Observação<input name="obs" maxlength="120"></label>
@@ -370,7 +442,17 @@ const ACOES = {
   fechar, sim: async () => { const f = S.sim; fechar(); await f(); },
   entrada: b => { S.entrada = b.dataset.v; telaEntrada(); },
   exemplo: async () => { await criarExemplo(); await entrou(); },
-  sair: async () => { await api('sair'); S.user = null; S.registros = []; S.fichas = []; S.pesagens = []; S.plano = null; S.meta = null; S.sugestao = null; location.hash = ''; desenhar(); },
+  gpsIniciar: () => { gpsGravar({ data: hoje(), acum: 0, inicio: Date.now(), metros: 0, ultimo: null }); gpsLigar(); desenhar(); },
+  gpsPausar: () => { const g = gpsLer(); g.acum += Date.now() - g.inicio; g.inicio = null; g.ultimo = null; gpsGravar(g); desenhar(); },
+  gpsRetomar: () => { const g = gpsLer(); g.inicio = Date.now(); g.ultimo = null; gpsGravar(g); desenhar(); },
+  gpsDescartar: () => confirmar('Descartar esta corrida?', () => { gpsGravar(null); gpsDesligar(); desenhar(); }),
+  gpsFinalizar: async () => {
+    const g = gpsLer(), seg = gpsSegundos(g), km = Math.round(g.metros / 10) / 100;
+    if (km < .05 || !seg) return aviso('Distância muito curta para salvar. Continue ou descarte.');
+    await registrar('corrida', g.data, { km, seg, tipo: 'Leve', obs: 'Registrada pelo GPS' });
+    gpsGravar(null); gpsDesligar(); await atualizar(); aviso(`Corrida salva: ${br(km, 2)} km em ${tempo(seg)}`);
+  },
+  sair: async () => { gpsDesligar(); await api('sair'); S.user = null; S.registros = []; S.fichas = []; S.pesagens = []; S.plano = null; S.meta = null; S.sugestao = null; location.hash = ''; desenhar(); },
   tema: b => { Guarda.gravar(chave('tema'), b.dataset.v); desenhar(); },
   instalar: async () => { instalar.prompt(); instalar = null; },
   compartilhar: () => partilha('Compartilhar o app', `Conheça o Ritmo, meu app de treinos: ${linkApp()}\nO acesso é por convite: me passe seu e-mail que eu cadastro.`),
