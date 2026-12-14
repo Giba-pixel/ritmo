@@ -162,11 +162,41 @@ function cartaoGps() {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && vigia !== null) manterTela(); });
 
+/* ---------- importar corrida de arquivo GPX (Strava e outros) ---------- */
+function lerGpx(texto) {
+  const doc = new DOMParser().parseFromString(texto, 'application/xml');
+  let metros = 0, seg = 0, inicio = null;
+  for (const trecho of doc.getElementsByTagName('trkseg')) {
+    let antes = null;
+    for (const p of trecho.getElementsByTagName('trkpt')) {
+      const ponto = { lat: parseFloat(p.getAttribute('lat')), lon: parseFloat(p.getAttribute('lon')), t: Date.parse(p.getElementsByTagName('time')[0]?.textContent) };
+      if (![ponto.lat, ponto.lon, ponto.t].every(isFinite)) continue;
+      if (!inicio) inicio = ponto.t;
+      if (antes) {
+        const d = distancia(antes, ponto), dt = (ponto.t - antes.t) / 1000;
+        if (dt > 0 && d / dt >= .5 && d / dt <= 12) { metros += d; seg += dt; } // conta só o tempo em movimento
+      }
+      antes = ponto;
+    }
+  }
+  return metros >= 50 && seg > 0 ? { data: iso(new Date(inicio)), km: Math.round(metros / 10) / 100, seg: Math.round(seg) } : null;
+}
+function importarCorrida(texto) {
+  const c = lerGpx(texto);
+  if (!c) return aviso('Não achei uma corrida nesse arquivo. No Strava, use “Exportar GPX”.');
+  if (S.registros.some(x => x.tipo === 'corrida' && x.data === c.data && Math.abs(x.dados.km - c.km) < .02 && Math.abs(x.dados.seg - c.seg) < 5)) return aviso('Essa corrida já foi importada');
+  abrir(`<h2>Confira a corrida importada</h2><form class="col" data-form="corrida">
+    <label>Data<input type="date" name="data" value="${c.data}" max="${hoje()}" required></label>
+    <div class="lin iguais"><label>Distância (km)<input name="km" inputmode="decimal" value="${String(c.km).replace('.', ',')}" required></label><label>Tempo em movimento<input name="tempo" value="${tempo(c.seg)}" required></label></div>
+    <label>Tipo<select name="tipo"><option>Leve</option><option>Tiro</option><option>Longão</option><option>Prova</option></select></label>
+    <label>Observação<input name="obs" maxlength="120" value="Importada de arquivo GPX"></label><button class="btn">Salvar corrida</button></form>`);
+}
+
 TELAS.corrida = () => {
   const c = S.registros.filter(x => x.tipo === 'corrida');
   const maior = Math.max(0, ...c.map(x => x.dados.km)), melhor = c.filter(x => x.dados.km >= 1).map(x => x.dados.seg / x.dados.km).sort((a, b) => a - b)[0];
   const [v, rot] = semanas(c, x => x.dados.km);
-  return topo('Corrida', 'Registrar atividade') + cartaoGps() + `<div class="duas"><form class="card col" data-form="corrida">
+  return topo('Corrida', 'Registrar atividade') + cartaoGps() + `<div class="card col"><h2>Importar do Strava</h2><div class="mu pq">Grave no Strava com a tela apagada. Depois, no site strava.com, abra a atividade, toque em ··· e em “Exportar GPX”.</div><label class="btn sec" style="flex-direction:row;color:var(--tx);font-size:14px">Escolher arquivo GPX<input type="file" data-arquivo="gpx" hidden></label></div><div class="duas"><form class="card col" data-form="corrida">
     <div class="lin iguais"><label>Distância (km)<input name="km" inputmode="decimal" placeholder="5,2" required></label><label>Tempo (min:seg)<input name="tempo" placeholder="31:12" required></label></div>
     <div class="lin iguais"><label>Tipo<select name="tipo"><option>Leve</option><option>Tiro</option><option>Longão</option><option>Prova</option></select></label><label>Data<input type="date" name="data" value="${hoje()}" max="${hoje()}" required></label></div>
     <label>Observação<input name="obs" maxlength="120"></label>
@@ -581,6 +611,7 @@ document.addEventListener('change', e => {
   if (t.dataset.arquivo && t.files[0]) {
     const a = t.files[0];
     if (t.dataset.arquivo === 'imagem') lerImagem(a).catch(tratar);
+    else if (t.dataset.arquivo === 'gpx') a.text().then(importarCorrida).catch(tratar);
     else a.text().then(x => { const v = lerPesagem(x); formPesagem(v, 'Confira os valores do arquivo'); }).catch(tratar);
     t.value = '';
   }
