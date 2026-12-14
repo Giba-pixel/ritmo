@@ -1,0 +1,410 @@
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const hoje = () => iso(new Date());
+const dataBR = s => s ? s.split('-').reverse().join('/') : '';
+const br = (n, c = 1) => n == null || n === '' || isNaN(n) ? '–' : Number(n).toLocaleString('pt-BR', { maximumFractionDigits: c });
+const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) ? n : null; };
+const tempo = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = Math.round(s % 60); return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+const segundos = v => { const p = String(v).trim().split(':').map(Number); if (p.some(n => !isFinite(n) || n < 0) || p.length > 3) return 0; return p.length === 1 ? p[0] * 60 : p.reduce((a, n) => a * 60 + n, 0); };
+const ritmo = d => d.km > 0 && d.seg > 0 ? tempo(Math.round(d.seg / d.km)) : '–';
+const segunda = d => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x; };
+
+const S = { user: null, precisaAdmin: false, registros: [], fichas: [], pesagens: [], plano: null, mes: new Date(), troca: false, entrada: 'entrar', pessoas: [], sugestao: null, opcoes: { objetivo: 'Condicionar', nivel: 'Iniciante', dias: 3, restricoes: '' } };
+let instalar = null, cronometro = null;
+
+/* ---------- utilidades de tela ---------- */
+const ICONES = { inicio: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', treino: '<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>', corrida: '<circle cx="14" cy="4" r="2"/><path d="M6 21l4-6 1-6 5 4h3M11 9l-4 1-1 3M11 15l4 2 1 4"/>', historico: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>', corpo: '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 9a6 6 0 018 0M12 11l2-3"/>', dieta: '<path d="M5 3v7a3 3 0 006 0V3M8 3v18M18 21V3c-3 2-4 5-4 9h4"/>', pessoas: '<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M17 5a3.5 3.5 0 010 7M18 15c2.5.5 4 2.5 4 6"/>' };
+const icone = n => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[n]}</svg>`;
+function aviso(m) { const a = $('#aviso'); a.textContent = m; a.hidden = false; clearTimeout(a.t); a.t = setTimeout(() => a.hidden = true, 3800); }
+function abrir(html) { const m = $('#modal'); m.innerHTML = `<div role="dialog" aria-modal="true" class="col">${html}<button class="btn sec" data-a="fechar">Fechar</button></div>`; m.hidden = false; }
+function fechar() { $('#modal').hidden = true; $('#modal').innerHTML = ''; }
+function confirmar(pergunta, fn) { abrir(`<h2>${esc(pergunta)}</h2><button class="btn" data-a="sim">Sim, confirmar</button>`); S.sim = fn; }
+const topo = (t, sub) => `<header class="topo"><div><div class="mu pq">${esc(sub)}</div><h1>${esc(t)}</h1></div><a class="avatar" href="#conta" aria-label="Cores e conta">${esc(S.user.nome.slice(0, 2).toUpperCase())}</a></header>`;
+const barras = (vals, rotulos) => { const m = Math.max(...vals, 1); return `<div class="barras">${vals.map((v, i) => `<div><span>${br(v)}</span><i style="height:${Math.max(3, v / m * 100)}px"></i><span>${rotulos[i]}</span></div>`).join('')}</div>`; };
+const semanas = (lista, valor, n = 6) => { const ini = segunda(new Date()), v = [], r = []; for (let i = n - 1; i >= 0; i--) { const a = new Date(ini); a.setDate(a.getDate() - 7 * i); const b = new Date(a); b.setDate(b.getDate() + 6); v.push(Math.round(lista.filter(x => x.data >= iso(a) && x.data <= iso(b)).reduce((s, x) => s + valor(x), 0) * 10) / 10); r.push(a.getDate() + '/' + (a.getMonth() + 1)); } return [v, r]; };
+
+function descrever(r) {
+  const d = r.dados;
+  if (r.tipo === 'corrida') return { t: 'Corrida ' + String(d.tipo || '').toLowerCase(), s: `${dataBR(r.data)} · ${br(d.km, 2)} km em ${tempo(d.seg)}`, v: ritmo(d) + '/km', c: 'var(--c1)' };
+  if (r.tipo === 'musculacao') return { t: d.nome || 'Musculação', s: `${dataBR(r.data)} · ${d.duracao_min || 0} min`, v: br(volume(d), 0) + ' kg', c: 'var(--c2)' };
+  return { t: d.atividade || 'Atividade', s: `${dataBR(r.data)} · ${d.min || 0} min${d.km ? ' · ' + br(d.km, 2) + ' km' : ''}`, v: '', c: 'var(--c3)' };
+}
+const volume = d => (d.exercicios || []).reduce((a, e) => a + e.series.reduce((s, x) => s + (num(x.reps) || 0) * (num(x.kg) || 0), 0), 0);
+const linhaReg = (r, apagar) => { const x = descrever(r); return `<div class="item"><div><b>${esc(x.t)}</b><div class="mu pq">${esc(x.s)}${r.dados.obs ? ' · ' + esc(r.dados.obs) : ''}</div></div><span class="num" style="font-size:13px;color:${x.c}">${x.v}</span>${apagar ? `<button class="x" data-a="apagar" data-id="${esc(r.id)}" aria-label="Excluir ${esc(x.t)}">✕</button>` : ''}</div>`; };
+const vazio = t => `<p class="mu" style="margin:6px 0">${t}</p>`;
+
+/* ---------- dados ---------- */
+async function carregar() {
+  const u = S.user.id;
+  const l = async t => (await api('lista', { tabela: t })).itens;
+  const [r, f, p, pl] = await Promise.all(DEMO ? [] : ['registros', 'fichas', 'pesagens', 'planos'].map(l));
+  if (DEMO) { S.registros = await l('registros'); S.fichas = await l('fichas'); S.pesagens = await l('pesagens'); S.plano = (await l('planos'))[0] || null; }
+  else { S.registros = r; S.fichas = f; S.pesagens = p; S.plano = pl[0] || null; }
+  S.registros = S.registros.map(x => ({ ...x, tipo: x.dados.tipoReg }));
+  S.fichas.sort((a, b) => a.dados.nome.localeCompare(b.dados.nome));
+  S.pesagens.sort((a, b) => b.data.localeCompare(a.data));
+}
+const salvar = (tabela, item) => api('salvar', { tabela, item });
+const registrar = (tipo, data, dados) => salvar('registros', { data, dados: { ...dados, tipoReg: tipo } });
+const chave = k => `ritmo-${k}-${S.user.id}`;
+const tema = () => document.documentElement.dataset.tema = (S.user && Guarda.ler(chave('tema'))) || 'dourado';
+const planoDados = () => S.plano ? S.plano.dados : PLANO_PADRAO();
+async function salvarPlano(d) { const r = await salvar('planos', { id: S.plano?.id, dados: d }); S.plano = r.item; }
+
+/* ---------- telas ---------- */
+const TELAS = {};
+TELAS.inicio = () => {
+  const r = S.registros, ini = segunda(new Date()), mes = hoje().slice(0, 7), doMes = r.filter(x => x.data.startsWith(mes));
+  const semana = Array.from({ length: 7 }, (_, i) => { const d = new Date(ini); d.setDate(d.getDate() + i); return r.filter(x => x.data === iso(d)); });
+  const feitos = semana.filter(x => x.length).length;
+  const min = doMes.reduce((a, x) => a + (x.tipo === 'corrida' ? x.dados.seg / 60 : x.dados.duracao_min || x.dados.min || 0), 0);
+  const [v, rot] = semanas(r, () => 1);
+  return topo('Olá, ' + S.user.nome.split(' ')[0], new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })) +
+    `<div class="card"><div class="topo"><h2>Meta da semana</h2><b style="color:var(--ac)">${feitos} de ${S.user.meta} dias</b></div><div class="dias" style="margin-top:10px">${semana.map((x, i) => `<div>${['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'][i]}<i style="${x.length ? 'background:var(--' + (x[0].tipo === 'corrida' ? 'c1' : x[0].tipo === 'musculacao' ? 'c2' : 'c3') + ')' : ''}" title="${x.length ? x.length + ' atividade(s)' : 'sem atividade'}"></i></div>`).join('')}</div></div>
+    <div class="grade"><div class="card"><div class="num" style="color:var(--c2)">${doMes.filter(x => x.tipo === 'musculacao').length}</div><div class="mu pq">treinos no mês</div></div><div class="card"><div class="num" style="color:var(--c1)">${br(doMes.filter(x => x.tipo === 'corrida').reduce((a, x) => a + x.dados.km, 0))}</div><div class="mu pq">km no mês</div></div><div class="card"><div class="num" style="color:var(--c3)">${Math.floor(min / 60)}h${String(Math.round(min % 60)).padStart(2, '0')}</div><div class="mu pq">tempo ativo</div></div></div>
+    <div class="lin iguais"><a class="btn" href="#treino">${icone('treino')}Iniciar treino</a><a class="btn c1" href="#corrida">${icone('corrida')}Registrar corrida</a></div>
+    <div class="duas"><div class="card col"><h2>Atividades por semana</h2>${barras(v, rot)}</div><div class="card"><h2>Últimas atividades</h2>${r.slice(0, 4).map(x => linhaReg(x)).join('') || vazio('Nada registrado ainda. Comece por um treino ou uma corrida.')}</div></div>`;
+};
+
+TELAS.treino = () => {
+  const rascunho = Guarda.ler(chave('treino'));
+  return topo('Musculação', 'Suas fichas de treino') +
+    (rascunho ? `<a class="btn" href="#treinar">Continuar treino: ${esc(rascunho.nome)}</a>` : '') +
+    `<div class="lin iguais"><a class="btn sec" href="#montar">Montar automático</a><button class="btn sec" data-a="ficha">+ Nova ficha</button></div>
+    <div class="duas">${S.fichas.map(f => `<div class="card col"><div class="topo"><h2>${esc(f.dados.nome)}</h2><div><button class="btn sec mini" data-a="ficha" data-id="${esc(f.id)}">Editar</button><button class="x" data-a="apagar" data-id="${esc(f.id)}" aria-label="Excluir ficha">✕</button></div></div>
+      <div>${f.dados.exercicios.map((e, i) => `<div class="item"><div><b>${esc(e.nome)}</b><div class="mu pq">${esc(e.series)} séries · ${esc(e.reps)}${e.carga ? ' · ' + esc(e.carga) + ' kg' : ''}</div></div><button class="btn sec mini" data-a="video" data-f="${esc(f.id)}" data-i="${i}">▶ Vídeo</button></div>`).join('')}</div>
+      <button class="btn" data-a="iniciar" data-id="${esc(f.id)}">Iniciar este treino</button></div>`).join('')}</div>` +
+    (S.fichas.length ? '' : `<div class="card">${vazio('Você ainda não tem fichas. Use “Montar automático” ou crie a sua.')}</div>`);
+};
+
+TELAS.treinar = () => {
+  const t = Guarda.ler(chave('treino'));
+  if (!t) return TELAS.treino();
+  return topo(t.nome, 'Treino em andamento') + t.exercicios.map((e, i) => `<div class="card col"><div class="topo"><div><h2>${esc(e.nome)}</h2><div class="mu pq">${e.ultima ? 'última vez: ' + esc(e.ultima) + ' kg' : 'primeira vez'}</div></div><button class="btn sec mini" data-a="video" data-t="1" data-i="${i}">▶ Vídeo</button></div>
+    ${e.series.map((s, j) => `<div class="serie"><span class="mu">${j + 1}ª</span><input aria-label="Repetições da série ${j + 1}" data-serie="${i},${j},reps" value="${esc(s.reps)}" inputmode="numeric" placeholder="reps"><input aria-label="Carga em kg da série ${j + 1}" data-serie="${i},${j},kg" value="${esc(s.kg)}" inputmode="decimal" placeholder="kg"><button class="ok" data-a="serie" data-i="${i}" data-j="${j}" aria-pressed="${!!s.ok}" aria-label="Série ${j + 1} feita">✓</button></div>`).join('')}
+    <button class="btn sec mini" data-a="maisSerie" data-i="${i}">+ Série</button></div>`).join('') +
+    `<div class="card descanso" id="descanso" hidden><div class="topo"><div><div class="mu pq">Descanso</div><div class="num" style="color:var(--ac)" id="seg"></div></div><div><button class="btn sec mini" data-a="mais15">+15 s</button> <button class="btn sec mini" data-a="pular">Pular</button></div></div></div>
+    <button class="btn" data-a="finalizar">Finalizar treino</button><button class="btn sec" data-a="descartar">Descartar</button>`;
+};
+
+TELAS.corrida = () => {
+  const c = S.registros.filter(x => x.tipo === 'corrida');
+  const maior = Math.max(0, ...c.map(x => x.dados.km)), melhor = c.filter(x => x.dados.km >= 1).map(x => x.dados.seg / x.dados.km).sort((a, b) => a - b)[0];
+  const [v, rot] = semanas(c, x => x.dados.km);
+  return topo('Corrida', 'Registrar atividade') + `<div class="duas"><form class="card col" data-form="corrida">
+    <div class="lin iguais"><label>Distância (km)<input name="km" inputmode="decimal" placeholder="5,2" required></label><label>Tempo (min:seg)<input name="tempo" placeholder="31:12" required></label></div>
+    <div class="lin iguais"><label>Tipo<select name="tipo"><option>Leve</option><option>Tiro</option><option>Longão</option><option>Prova</option></select></label><label>Data<input type="date" name="data" value="${hoje()}" max="${hoje()}" required></label></div>
+    <label>Observação<input name="obs" maxlength="120"></label>
+    <div class="topo"><span class="mu">Ritmo calculado</span><span class="num" style="color:var(--c1)" id="pace">– /km</span></div><button class="btn">Salvar corrida</button></form>
+    <div class="col"><div class="grade"><div class="card"><div class="num" style="color:var(--c1)">${br(maior, 2)}</div><div class="mu pq">maior (km)</div></div><div class="card"><div class="num" style="color:var(--ac)">${melhor ? tempo(Math.round(melhor)) : '–'}</div><div class="mu pq">melhor ritmo</div></div><div class="card"><div class="num" style="color:var(--c3)">${br(v[v.length - 1])}</div><div class="mu pq">km na semana</div></div></div>
+    <div class="card col"><h2>Km por semana</h2>${barras(v, rot)}</div></div></div>
+    <div class="card"><h2>Suas corridas</h2>${c.slice(0, 20).map(x => linhaReg(x, true)).join('') || vazio('Nenhuma corrida ainda.')}</div>`;
+};
+
+TELAS.historico = () => {
+  const a = S.mes.getFullYear(), m = S.mes.getMonth(), pref = iso(new Date(a, m, 1)).slice(0, 7), lista = S.registros.filter(x => x.data.startsWith(pref));
+  const cel = Array(new Date(a, m, 1).getDay()).fill('<div></div>');
+  for (let d = 1; d <= new Date(a, m + 1, 0).getDate(); d++) { const dia = `${pref}-${String(d).padStart(2, '0')}`, r = lista.find(x => x.data === dia); cel.push(`<span class="${r ? r.tipo[0] : ''} ${dia === hoje() ? 'hoje' : ''}">${d}</span>`); }
+  return topo('Histórico', 'Todas as atividades') + `<div class="duas"><div class="card col"><div class="topo"><button class="btn sec mini" data-a="mes" data-d="-1" aria-label="Mês anterior">‹</button><h2>${S.mes.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}</h2><button class="btn sec mini" data-a="mes" data-d="1" aria-label="Próximo mês">›</button></div>
+    <div class="cal">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map(x => `<div class="mu pq">${x}</div>`).join('')}${cel.join('')}</div>
+    <div class="lin pq mu"><span style="color:var(--c2)">■ Musculação</span><span style="color:var(--c1)">■ Corrida</span><span style="color:var(--c3)">■ Outras</span></div></div>
+    <div class="card">${lista.map(x => linhaReg(x, true)).join('') || vazio('Sem atividades neste mês.')}</div></div>
+    <div class="lin iguais"><button class="btn" data-a="outra">+ Outra atividade</button><button class="btn sec" data-a="resumo">Compartilhar resumo</button></div>`;
+};
+
+const METRICAS = [['peso', 'Peso', ' kg', 'ac'], ['gordura', 'Gordura', '%', 'c3'], ['musculo', 'Massa muscular', ' kg', 'c2'], ['agua', 'Água', '%', 'c1'], ['ossea', 'Massa óssea', ' kg'], ['gorduraVisceral', 'Gord. visceral', ''], ['imc', 'IMC', ''], ['tmb', 'TMB (kcal)', ''], ['idadeMetabolica', 'Idade metab.', '']];
+TELAS.corpo = () => {
+  const p = S.pesagens[0], d = p?.dados || {}, velha = p && (Date.now() - new Date(p.data + 'T12:00')) / 864e5 > 60;
+  const ult = S.pesagens.slice(0, 8).reverse().filter(x => x.dados.peso);
+  return topo('Meu corpo', p ? 'Pesagem de ' + dataBR(p.data) : 'Sua balança') +
+    `<div class="lin iguais"><label class="btn" style="flex-direction:row;color:var(--on);font-size:13px">Foto ou print<input type="file" accept="image/*" data-arquivo="imagem" hidden></label><label class="btn sec" style="flex-direction:row;color:var(--tx);font-size:13px">Arquivo CSV<input type="file" accept=".csv,.txt,text/csv,text/plain" data-arquivo="csv" hidden></label><button class="btn sec mini" data-a="digitar">Digitar</button></div>
+    <div class="mu pq">Só você vê seus dados de peso e alimentação dentro do app.</div>` +
+    (p ? `<div class="grade">${METRICAS.map(([k, t, u, c]) => `<div class="card"><div class="num" style="font-size:17px;${c ? 'color:var(--' + c + ')' : ''}">${br(d[k], 2)}${d[k] != null ? u : ''}</div><div class="mu pq">${t}</div></div>`).join('')}</div>
+      <a class="btn sec" href="#indicadores">Ver todos os indicadores</a>` + (velha ? `<div class="card"><b style="color:var(--c3)">Pesagem antiga</b><div class="mu">Esta medição tem mais de 60 dias. Pese-se de novo antes de montar o treino.</div></div>` : '') +
+      (ult.length > 1 ? `<div class="card col"><h2>Evolução do peso (kg)</h2>${barras(ult.map(x => x.dados.peso), ult.map(x => dataBR(x.data).slice(0, 5)))}</div>` : `<div class="card">${vazio('Com a próxima pesagem aparece o gráfico de evolução.')}</div>`)
+      : `<div class="card">${vazio('Importe a imagem que o app da sua balança compartilha, ou digite os valores.')}</div>`) +
+    `<div class="lin iguais"><a class="btn" href="#montar">${icone('treino')}Montar treino</a><a class="btn c1" href="#dieta">${icone('dieta')}Alimentação</a></div>`;
+};
+TELAS.indicadores = () => topo('Indicadores', 'Histórico de pesagens') + (S.pesagens.map((p, n) => `<details class="card" ${n ? '' : 'open'}><summary><b>${dataBR(p.data)}</b> · ${br(p.dados.peso, 2)} kg</summary>
+    ${CAMPOS.map(([k, t, u]) => p.dados[k] != null ? `<div class="item"><div class="mu">${t}</div><b>${br(p.dados[k], 2)} ${u}</b></div>` : '').join('')}
+    ${TEXTOS.map(([k, t]) => p.dados[k] ? `<div class="item"><div class="mu">${t} (como veio da balança)</div><b>${esc(p.dados[k])}</b></div>` : '').join('')}
+    <button class="btn sec mini" data-a="apagar" data-id="${esc(p.id)}">Excluir pesagem</button></details>`).join('') || vazio('Nenhuma pesagem.')) +
+  `<p class="mu pq">Balanças de bioimpedância dão estimativas. Referência da OMS para IMC: 18,5 a 24,9 peso normal; 25 a 29,9 sobrepeso; 30 ou mais obesidade.</p><a class="btn sec" href="#corpo">Voltar</a>`;
+
+const escolha = (titulo, campo, lista) => `<div><div class="mu pq">${titulo}</div><div class="lin iguais">${lista.map(x => `<button class="btn sec mini ${S.opcoes[campo] === x ? 'on' : ''}" aria-pressed="${S.opcoes[campo] === x}" data-a="opcao" data-c="${campo}" data-v="${x}">${x}</button>`).join('')}</div></div>`;
+TELAS.montar = () => {
+  const s = S.sugestao;
+  return topo('Montar treino', S.pesagens[0] ? `Usando a pesagem de ${dataBR(S.pesagens[0].data)}` : 'Sem pesagem registrada') +
+    escolha('Objetivo', 'objetivo', OBJETIVOS) + escolha('Nível', 'nivel', ['Iniciante', 'Médio', 'Avançado']) + escolha('Dias de musculação por semana', 'dias', [2, 3, 4, 5]) +
+    `<label>Dores, lesões ou restrições (opcional)<input id="restr" value="${esc(S.opcoes.restricoes)}" placeholder="Ex.: dor no joelho"></label>
+    <button class="btn" data-a="gerar">Gerar treino</button>` +
+    (s ? `<div class="duas">${s.fichas.map((f, i) => `<div class="card"><h2>Dia ${i + 1} · ${esc(f.nome)}</h2>${f.exercicios.map(e => `<div class="item"><div>${esc(e.nome)}</div><span class="mu pq">${e.series} × ${e.reps}</span></div>`).join('')}</div>`).join('')}
+      <div class="card"><h2>Cardio na semana</h2>${s.cardio.map(c => `<div class="item"><div>${c}</div></div>`).join('')}</div></div>
+      ${s.avisos.map(a => `<div class="card">${esc(a)}</div>`).join('')}<button class="btn" data-a="usarSugestao">Salvar como minhas fichas</button>` : '') +
+    `<p class="mu pq">Sugestão automática por regras. Não substitui um profissional de educação física, principalmente com dor, lesão ou problema de saúde.</p>`;
+};
+
+TELAS.dieta = () => {
+  const p = planoDados(), peso = S.pesagens[0]?.dados.peso, tmb = S.pesagens[0]?.dados.tmb, feitos = p.feitos[hoje()] || [], copos = p.agua[hoje()] || 0;
+  const meta = peso ? peso * 35 / 1000 : 2;
+  return topo('Plano alimentar', S.plano ? 'Seu cardápio' : 'Exemplo · edite do seu jeito') +
+    `<div class="grade"><div class="card"><div class="num" style="color:var(--ac)">${br(p.refeicoes.reduce((a, r) => a + (+r.kcal || 0), 0), 0)}</div><div class="mu pq">kcal no plano</div></div><div class="card"><div class="num">${tmb ? br(tmb * p.fator, 0) : '–'}</div><div class="mu pq">gasto estimado</div></div><div class="card"><div class="num" style="color:var(--c1)">${br(copos * .25, 2)} / ${br(meta)} L</div><div class="mu pq">água hoje</div></div></div>
+    <div class="lin iguais"><button class="btn c1" data-a="agua" data-d="1">+ 1 copo (250 ml)</button><button class="btn sec" data-a="agua" data-d="-1">Desfazer copo</button></div>
+    <label>Seu nível de atividade (para o gasto estimado)<select data-fator>${[[1.2, 'Pouco ativo'], [1.375, 'Leve'], [1.55, 'Moderado'], [1.725, 'Intenso']].map(([v, t]) => `<option value="${v}" ${p.fator == v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <div class="duas">${p.refeicoes.map((r, i) => `<div class="card lin" style="flex-wrap:nowrap"><div class="cresce"><div class="topo"><h2>${esc(r.nome)}</h2><b class="pq" style="color:var(--ac)">≈ ${br(r.kcal, 0)} kcal</b></div><div class="mu">${esc(S.troca && r.troca ? r.troca : r.itens)}</div><button class="btn sec mini" data-a="refeicao" data-i="${i}">Editar</button></div><button class="ok" data-a="comi" data-i="${i}" aria-pressed="${feitos.includes(i)}" aria-label="${esc(r.nome)} feita">✓</button></div>`).join('')}</div>
+    <div class="lin iguais"><button class="btn" data-a="trocas">${S.troca ? 'Voltar ao principal' : 'Ver trocas'}</button><button class="btn sec" data-a="refeicao" data-i="-1">+ Refeição</button></div>
+    <p class="mu pq">Calorias aproximadas. Para emagrecer ou ganhar massa, acerte as quantidades com um nutricionista.</p>`;
+};
+
+TELAS.pessoas = () => topo('Pessoas', 'Área do administrador') + `<div class="duas"><form class="card col" data-form="convidar"><h2>Cadastrar pessoa</h2><label>Nome<input name="nome" required maxlength="80"></label><label>E-mail<input name="email" type="email" required></label><label>Perfil<select name="papel"><option value="membro">Aluno / atleta</option><option value="admin">Administrador</option></select></label><button class="btn">Cadastrar e gerar convite</button></form>
+  <div class="card">${S.pessoas.map(p => `<div class="item"><div><b>${esc(p.nome)}</b><div class="mu pq">${esc(p.email)} · ${p.papel === 'admin' ? 'Administrador' : 'Aluno'}</div>${p.id === S.user.id ? '' : `<div class="lin">${p.codigo ? `<button class="btn mini" data-a="convite" data-id="${esc(p.id)}">Enviar convite</button>` : ''}<button class="btn sec mini" data-a="ver" data-id="${esc(p.id)}">Treinos</button><button class="btn sec mini" data-a="mais" data-id="${esc(p.id)}">Opções</button></div>`}</div><span class="tag" style="color:var(--${!p.ativo ? 'c3' : p.pendente ? 'ac' : 'c1'})">${!p.ativo ? 'Bloqueado' : p.pendente ? 'Pendente' : 'Ativo'}</span></div>`).join('')}</div></div>
+  <p class="mu pq">Você vê os treinos e pode criar fichas para as pessoas. Peso e alimentação delas não aparecem para você no app.</p>`;
+
+TELAS.conta = () => topo('Cores e conta', S.user.email) +
+  `<div class="card col"><h2>Cor do app</h2><div class="grade">${[['dourado', 'Grafite e dourado'], ['limao', 'Azul e limão'], ['laranja', 'Azul e laranja'], ['turquesa', 'Azul e turquesa'], ['rosa', 'Roxo e rosa'], ['claro', 'Claro']].map(([k, t]) => `<button class="btn sec mini ${document.documentElement.dataset.tema === k ? 'on' : ''}" data-a="tema" data-v="${k}">${t}</button>`).join('')}</div></div>
+  <div class="duas"><form class="card col" data-form="perfil"><h2>Seus dados</h2><label>Nome<input name="nome" value="${esc(S.user.nome)}" required></label><label>Meta de dias ativos por semana<input name="meta" type="number" min="1" max="7" value="${S.user.meta}"></label><button class="btn">Salvar</button></form>
+  <form class="card col" data-form="senha"><h2>Trocar senha</h2><label>Senha atual<input name="atual" type="password" required autocomplete="current-password"></label><label>Nova senha (mínimo 8)<input name="nova" type="password" required minlength="8" autocomplete="new-password"></label><button class="btn sec">Trocar senha</button></form></div>
+  <div class="card col"><h2>Instalar no celular ou computador</h2>${instalar ? '<button class="btn" data-a="instalar">Instalar agora</button>' : ''}<div class="mu">Android ou computador: no Chrome, menu ⋮ e “Instalar app”.<br>iPhone: no Safari, botão Compartilhar e “Adicionar à Tela de Início”.</div></div>
+  <button class="btn sec" data-a="compartilhar">Compartilhar o app</button><button class="btn sec" data-a="sair">Sair</button>`;
+
+function telaEntrada() {
+  const m = S.precisaAdmin ? 'admin' : S.entrada;
+  const cod = (location.hash.match(/^#convite-([A-Z0-9-]+)/i) || [])[1] || '';
+  const campos = {
+    admin: `<h2>Criar a conta do administrador</h2><label>Seu nome<input name="nome" required></label><label>E-mail<input name="email" type="email" required autocomplete="username"></label>${DEMO ? '' : '<label>Código de administrador (ADMIN_CODIGO da Vercel)<input name="codigo" required></label>'}<label>Crie uma senha (mínimo 8)<input name="senha" type="password" minlength="8" required autocomplete="new-password"></label><button class="btn">Criar conta</button>`,
+    entrar: `<label>E-mail<input name="email" type="email" required autocomplete="username"></label><label>Senha<input name="senha" type="password" required autocomplete="current-password"></label><button class="btn">Entrar</button><button type="button" class="btn sec" data-a="entrada" data-v="convite">Tenho um código de convite</button>`,
+    convite: `<h2>Primeiro acesso</h2><label>E-mail cadastrado<input name="email" type="email" required autocomplete="username"></label><label>Código do convite<input name="codigo" required value="${esc(cod)}"></label><label>Crie sua senha (mínimo 8)<input name="senha" type="password" minlength="8" required autocomplete="new-password"></label><button class="btn">Ativar meu acesso</button><button type="button" class="btn sec" data-a="entrada" data-v="entrar">Já tenho senha</button>`
+  }[m];
+  $('#app').innerHTML = `<div class="entrada"><img class="logo" src="icone-192.png" alt=""><h1 style="font-size:36px">Ritmo</h1><div class="mu">Musculação, corrida e todas as suas atividades em um só lugar.</div>
+    <form class="col" data-form="${m}">${campos}</form>${DEMO ? `<p class="mu pq">Versão de teste: os dados ficam só neste aparelho.</p>${m === 'admin' ? '<button class="btn sec" data-a="exemplo">Ver com dados de exemplo</button>' : ''}` : ''}</div>`;
+}
+
+function desenhar() {
+  tema(); fechar();
+  if (!S.user) return telaEntrada();
+  let r = location.hash.slice(1);
+  if (!TELAS[r] || (r === 'pessoas' && S.user.papel !== 'admin')) r = 'inicio';
+  const itens = [['inicio', 'Início'], ['treino', 'Treino'], ['corrida', 'Corrida'], ['historico', 'Histórico'], ['corpo', 'Corpo'], ['dieta', 'Alimentação', 'so-largo'], ['pessoas', 'Pessoas']].filter(i => i[0] !== 'pessoas' || S.user.papel === 'admin');
+  const pai = { treinar: 'treino', montar: 'corpo', indicadores: 'corpo', dieta: 'corpo' };
+  $('#app').innerHTML = `<nav><div class="marca">Ritmo</div>${itens.map(([k, t, c]) => `<a href="#${k}" class="${c || ''}" ${k === r || (pai[r] === k && !(r === 'dieta' && innerWidth >= 900)) ? 'aria-current="page"' : ''}>${icone(k)}<span>${t}</span></a>`).join('')}</nav><main>${TELAS[r]()}</main>`;
+}
+async function ir() {
+  if (S.user && location.hash === '#pessoas' && S.user.papel === 'admin') S.pessoas = (await api('pessoas')).pessoas;
+  desenhar(); scrollTo(0, 0);
+}
+const atualizar = async () => { await carregar(); desenhar(); };
+
+/* ---------- compartilhar ---------- */
+const linkApp = () => location.origin + location.pathname;
+function partilha(titulo, texto) {
+  S.texto = texto;
+  abrir(`<h2>${esc(titulo)}</h2><textarea rows="6" readonly>${esc(texto)}</textarea><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Enviar no WhatsApp</a><button class="btn sec" data-a="copiar">Copiar texto</button>`);
+}
+
+/* ---------- vídeo ---------- */
+const youtube = u => (/^https:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/.exec(u || '') || [])[1];
+function verVideo(nome, link) {
+  const id = youtube(link), dica = EXERCICIOS.find(e => e.nome === nome)?.dica;
+  const busca = 'https://www.youtube.com/results?search_query=' + encodeURIComponent('como fazer ' + nome + ' execução correta');
+  abrir(`<h2>${esc(nome)}</h2>${id && window.top === window ? `<iframe src="https://www.youtube-nocookie.com/embed/${id}" title="Vídeo de ${esc(nome)}" allow="fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>` : ''}
+    <a class="btn" target="_blank" rel="noopener" href="${id ? 'https://www.youtube.com/watch?v=' + id : busca}">▶ ${id ? 'Abrir no YouTube' : 'Ver vídeos no YouTube'}</a>${dica ? `<div>${esc(dica)}</div>` : ''}
+    <div class="mu pq">Para fixar um vídeo específico neste exercício, edite a ficha e cole o link do YouTube.</div>`);
+}
+
+/* ---------- fichas, refeições, pesagem ---------- */
+const linhaEx = e => `<div class="card col" data-ex><div class="lin" style="flex-wrap:nowrap"><div class="cresce"><input list="lista-ex" aria-label="Exercício" data-c="nome" value="${esc(e.nome)}" placeholder="Exercício"></div><button type="button" class="x" data-a="tirarEx" aria-label="Remover exercício">✕</button></div><div class="lin iguais"><label>Séries<input data-c="series" inputmode="numeric" value="${esc(e.series)}"></label><label>Reps<input data-c="reps" value="${esc(e.reps)}"></label><label>Carga kg<input data-c="carga" inputmode="decimal" value="${esc(e.carga)}"></label></div><input data-c="video" aria-label="Link do vídeo no YouTube" value="${esc(e.video)}" placeholder="Link do YouTube (opcional)"></div>`;
+function editarFicha(id, userId) {
+  const f = (userId ? S.fichasDe : S.fichas).find(x => x.id === id);
+  const d = f?.dados || { nome: '', exercicios: [{ nome: '', series: 3, reps: '12', carga: '', video: '' }] };
+  S.editando = { id: f?.id, user_id: userId };
+  abrir(`<h2>${f ? 'Editar ficha' : 'Nova ficha'}</h2><form class="col" data-form="ficha"><label>Nome da ficha<input name="nome" required value="${esc(d.nome)}"></label><div class="col" id="exs">${d.exercicios.map(linhaEx).join('')}</div><button type="button" class="btn sec" data-a="maisEx">+ Exercício</button><button class="btn">Salvar ficha</button></form><datalist id="lista-ex">${EXERCICIOS.map(e => `<option value="${e.nome}">`).join('')}</datalist>`);
+}
+function formPesagem(v, origem) {
+  abrir(`<h2>${origem}</h2><form class="col" data-form="pesagem"><label>Data da pesagem<input type="date" name="data" required value="${esc(v.data || hoje())}" max="${hoje()}"></label><div class="grade">${CAMPOS.map(([k, t, u, a, b]) => `<label>${t}${u ? ' (' + u + ')' : ''}<input name="${k}" inputmode="decimal" value="${v[k] != null ? String(v[k]).replace('.', ',') : ''}" data-min="${a}" data-max="${b}"></label>`).join('')}</div>${TEXTOS.map(([k, t]) => `<label>${t}<input name="${k}" value="${esc(v[k] || '')}" maxlength="30"></label>`).join('')}<button class="btn">Conferi, salvar</button></form>`);
+}
+const carregarScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s); });
+async function lerImagem(arquivo) {
+  if (window.RITMO.semLeitura) return formPesagem({}, 'A leitura de imagem funciona no app publicado. Aqui, digite os valores');
+  abrir('<h2>Lendo a imagem…</h2><p class="mu">Na primeira vez pode levar um minuto. A imagem não sai do seu aparelho.</p>');
+  try {
+    if (!window.Tesseract) await carregarScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+    const img = await createImageBitmap(arquivo), k = Math.min(3, Math.max(1, 1600 / img.width)), c = document.createElement('canvas');
+    c.width = img.width * k; c.height = img.height * k;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height);
+    const px = g.getImageData(0, 0, c.width, c.height), q = px.data; // tons de cinza
+    for (let i = 0; i < q.length; i += 4) q[i] = q[i + 1] = q[i + 2] = q[i] * .299 + q[i + 1] * .587 + q[i + 2] * .114;
+    g.putImageData(px, 0, 0);
+    const w = await Tesseract.createWorker('por');
+    await w.setParameters({ tessedit_pageseg_mode: '6' });
+    const { data } = await w.recognize(c); await w.terminate();
+    const v = lerPesagem(data.text), n = CAMPOS.filter(x => v[x[0]] != null).length;
+    formPesagem(v, n ? `Li ${n} valores. Confira antes de salvar` : 'Não consegui ler. Digite os valores');
+  } catch (e) { console.error(e); formPesagem({}, 'A leitura de imagem não funcionou aqui. Digite os valores'); }
+}
+
+/* ---------- ações ---------- */
+const treinoAtual = () => Guarda.ler(chave('treino'));
+const gravarTreino = t => Guarda.gravar(chave('treino'), t);
+function descansar(s) {
+  clearInterval(cronometro); let fim = Date.now() + s * 1000; S.fim = fim;
+  const tic = () => { const r = Math.ceil((S.fim - Date.now()) / 1000), c = $('#descanso'); if (!c) return clearInterval(cronometro); if (r <= 0) { c.hidden = true; clearInterval(cronometro); navigator.vibrate?.(300); return; } c.hidden = false; $('#seg').textContent = tempo(r); };
+  tic(); cronometro = setInterval(tic, 500);
+}
+const ACOES = {
+  fechar, sim: async () => { const f = S.sim; fechar(); await f(); },
+  entrada: b => { S.entrada = b.dataset.v; telaEntrada(); },
+  exemplo: async () => { await criarExemplo(); await entrou(); },
+  sair: async () => { await api('sair'); S.user = null; S.registros = []; S.fichas = []; S.pesagens = []; S.plano = null; S.sugestao = null; location.hash = ''; desenhar(); },
+  tema: b => { Guarda.gravar(chave('tema'), b.dataset.v); desenhar(); },
+  instalar: async () => { instalar.prompt(); instalar = null; },
+  compartilhar: () => partilha('Compartilhar o app', `Conheça o Ritmo, meu app de treinos: ${linkApp()}\nO acesso é por convite: me passe seu e-mail que eu cadastro.`),
+  copiar: async () => { try { await navigator.clipboard.writeText(S.texto); aviso('Texto copiado'); } catch { $('#modal textarea').select(); aviso('Selecionei o texto: copie manualmente'); } },
+  apagar: b => confirmar('Excluir este item?', async () => { await api('excluir', { id: b.dataset.id }); await atualizar(); }),
+  mes: b => { S.mes = new Date(S.mes.getFullYear(), S.mes.getMonth() + +b.dataset.d, 1); desenhar(); },
+  resumo: () => { const m = hoje().slice(0, 7), l = S.registros.filter(x => x.data.startsWith(m)); partilha('Resumo do mês', `Meu mês no Ritmo 💪\nTreinos de musculação: ${l.filter(x => x.tipo === 'musculacao').length}\nCorridas: ${l.filter(x => x.tipo === 'corrida').length} (${br(l.reduce((a, x) => a + (x.tipo === 'corrida' ? x.dados.km : 0), 0))} km)\nOutras atividades: ${l.filter(x => x.tipo === 'outro').length}`); },
+  outra: () => abrir(`<h2>Outra atividade</h2><form class="col" data-form="outra"><label>Atividade<select name="atividade"><option>Caminhada</option><option>Bicicleta</option><option>Natação</option><option>Futebol</option><option>Funcional</option><option>Outra</option></select></label><div class="lin iguais"><label>Duração (min)<input name="min" inputmode="numeric" required></label><label>Distância (km)<input name="km" inputmode="decimal"></label></div><label>Data<input type="date" name="data" value="${hoje()}" max="${hoje()}" required></label><label>Observação<input name="obs" maxlength="120"></label><button class="btn">Salvar</button></form>`),
+  ficha: b => editarFicha(b.dataset.id, b.dataset.u),
+  maisEx: () => $('#exs').insertAdjacentHTML('beforeend', linhaEx({ nome: '', series: 3, reps: '12', carga: '', video: '' })),
+  tirarEx: b => b.closest('[data-ex]').remove(),
+  video: b => { const e = b.dataset.t ? treinoAtual().exercicios[b.dataset.i] : S.fichas.find(f => f.id === b.dataset.f).dados.exercicios[b.dataset.i]; verVideo(e.nome, e.video); },
+  iniciar: b => {
+    const f = S.fichas.find(x => x.id === b.dataset.id).dados;
+    const comeca = () => {
+      const ultima = n => { for (const r of S.registros) { const e = r.tipo === 'musculacao' && r.dados.exercicios.find(x => x.nome === n); if (e) return Math.max(...e.series.map(s => num(s.kg) || 0)) || ''; } return ''; };
+      gravarTreino({ nome: f.nome, inicio: Date.now(), exercicios: f.exercicios.map(e => { const u = ultima(e.nome); return { nome: e.nome, video: e.video, ultima: u, series: Array.from({ length: Math.min(12, parseInt(e.series) || 3) }, () => ({ reps: parseInt(e.reps) || '', kg: e.carga || u, ok: false })) }; }) });
+      location.hash === '#treinar' ? desenhar() : location.hash = 'treinar';
+    };
+    treinoAtual() ? confirmar('Há um treino em andamento. Substituir?', comeca) : comeca();
+  },
+  serie: b => { const t = treinoAtual(), s = t.exercicios[b.dataset.i].series[b.dataset.j]; s.ok = !s.ok; gravarTreino(t); b.setAttribute('aria-pressed', s.ok); if (s.ok) descansar(60); },
+  maisSerie: b => { const t = treinoAtual(), l = t.exercicios[b.dataset.i].series; l.push({ ...l[l.length - 1], ok: false }); gravarTreino(t); const y = scrollY; desenhar(); scrollTo(0, y); },
+  mais15: () => S.fim += 15000,
+  pular: () => { clearInterval(cronometro); $('#descanso').hidden = true; },
+  descartar: () => confirmar('Descartar este treino?', () => { gravarTreino(null); location.hash = 'treino'; }),
+  finalizar: async () => {
+    const t = treinoAtual(), feitos = t.exercicios.map(e => ({ nome: e.nome, series: e.series.filter(s => s.ok) })).filter(e => e.series.length);
+    if (!feitos.length) return aviso('Marque pelo menos uma série feita (✓)');
+    await registrar('musculacao', hoje(), { nome: t.nome, duracao_min: Math.min(300, Math.max(1, Math.round((Date.now() - t.inicio) / 60000))), exercicios: feitos });
+    gravarTreino(null); await carregar(); location.hash = 'inicio'; aviso('Treino salvo. Bom trabalho!');
+  },
+  digitar: () => formPesagem({}, 'Digitar pesagem'),
+  opcao: b => { S.opcoes.restricoes = $('#restr').value; S.opcoes[b.dataset.c] = b.dataset.c === 'dias' ? +b.dataset.v : b.dataset.v; S.sugestao = null; const y = scrollY; desenhar(); scrollTo(0, y); },
+  gerar: () => { S.opcoes.restricoes = $('#restr').value; S.sugestao = montarTreino(S.opcoes, S.pesagens[0]); const y = scrollY; desenhar(); scrollTo(0, y); },
+  usarSugestao: () => confirmar('Salvar? As fichas automáticas anteriores serão substituídas.', async () => {
+    for (const f of S.fichas.filter(f => f.dados.origem === 'auto')) await api('excluir', { id: f.id });
+    for (const [i, f] of S.sugestao.fichas.entries()) await salvar('fichas', { dados: { ...f, nome: `${i + 1}. ${f.nome}` } });
+    S.sugestao = null; await carregar(); location.hash = 'treino'; aviso('Fichas salvas');
+  }),
+  agua: async b => { const d = planoDados(); d.agua[hoje()] = Math.max(0, (d.agua[hoje()] || 0) + +b.dataset.d); await salvarPlano(d); desenhar(); },
+  comi: async b => { const d = planoDados(), i = +b.dataset.i, l = d.feitos[hoje()] || []; d.feitos[hoje()] = l.includes(i) ? l.filter(x => x !== i) : [...l, i]; await salvarPlano(d); const y = scrollY; desenhar(); scrollTo(0, y); },
+  trocas: () => { S.troca = !S.troca; desenhar(); },
+  refeicao: b => { const i = +b.dataset.i, r = planoDados().refeicoes[i] || { nome: '', itens: '', troca: '', kcal: '' }; S.ref = i; abrir(`<h2>Refeição</h2><form class="col" data-form="refeicao"><label>Nome<input name="nome" required value="${esc(r.nome)}"></label><label>Alimentos<textarea name="itens" rows="3" required>${esc(r.itens)}</textarea></label><label>Troca fácil<textarea name="troca" rows="2">${esc(r.troca)}</textarea></label><label>Calorias aproximadas<input name="kcal" inputmode="numeric" value="${esc(r.kcal)}"></label><button class="btn">Salvar</button></form>${i >= 0 ? '<button class="btn sec" data-a="tirarRefeicao">Excluir refeição</button>' : ''}`); },
+  tirarRefeicao: async () => { const d = planoDados(); d.refeicoes.splice(S.ref, 1); d.feitos = {}; await salvarPlano(d); desenhar(); },
+  convite: b => { const p = S.pessoas.find(x => x.id === b.dataset.id); partilha('Convite de ' + p.nome, `Olá, ${p.nome.split(' ')[0]}! Seu acesso ao app Ritmo:\n${linkApp()}#convite-${p.codigo}\nE-mail: ${p.email}\nCódigo: ${p.codigo}\nAbra o link e crie sua senha.`); },
+  mais: b => { const p = S.pessoas.find(x => x.id === b.dataset.id); S.alvo = p.id; abrir(`<h2>${esc(p.nome)}</h2><button class="btn sec" data-a="redefinir">Redefinir senha (gera novo código)</button><button class="btn sec" data-a="bloquear" data-v="${p.ativo ? '' : 1}">${p.ativo ? 'Bloquear acesso' : 'Liberar acesso'}</button>${p.pendente ? '<button class="btn sec" data-a="remover">Excluir cadastro</button>' : ''}`); },
+  redefinir: () => confirmar('Redefinir a senha? A pessoa criará uma nova com o código.', async () => { await api('redefinirSenha', { userId: S.alvo }); await ir(); aviso('Novo código gerado. Toque em “Enviar convite”.'); }),
+  bloquear: async b => { await api('definirAtivo', { userId: S.alvo, ativo: !!b.dataset.v }); await ir(); },
+  remover: async () => { await api('removerConvite', { userId: S.alvo }); await ir(); },
+  ver: async b => {
+    const p = S.pessoas.find(x => x.id === b.dataset.id);
+    const [r, f] = await Promise.all([api('lista', { tabela: 'registros', userId: p.id }), api('lista', { tabela: 'fichas', userId: p.id })]);
+    S.fichasDe = f.itens;
+    abrir(`<h2>${esc(p.nome)}</h2><div>${r.itens.slice(0, 8).map(x => linhaReg({ ...x, tipo: x.dados.tipoReg })).join('') || vazio('Sem atividades.')}</div><h2>Fichas</h2><div>${f.itens.map(x => `<div class="item"><div>${esc(x.dados.nome)}</div><button class="btn sec mini" data-a="ficha" data-id="${esc(x.id)}" data-u="${esc(p.id)}">Editar</button></div>`).join('') || vazio('Sem fichas.')}</div><button class="btn" data-a="ficha" data-u="${esc(p.id)}">+ Ficha para ${esc(p.nome.split(' ')[0])}</button>`);
+  }
+};
+
+const FORMS = {
+  admin: async v => { await api('criarAdmin', v); await entrou(); },
+  entrar: async v => { await api('entrar', v); await entrou(); },
+  convite: async v => { await api('primeiroAcesso', v); await entrou(); },
+  corrida: async v => {
+    const km = num(v.km), seg = segundos(v.tempo);
+    if (!(km > 0 && km <= 300 && seg > 0)) return aviso('Confira a distância e o tempo');
+    await registrar('corrida', v.data, { km, seg, tipo: v.tipo, obs: v.obs }); await atualizar(); aviso('Corrida salva');
+  },
+  outra: async v => { const min = num(v.min); if (!(min > 0)) return aviso('Informe a duração'); await registrar('outro', v.data, { atividade: v.atividade, min, km: num(v.km), obs: v.obs }); await atualizar(); aviso('Atividade salva'); },
+  ficha: async (v, f) => {
+    const exercicios = [...f.querySelectorAll('[data-ex]')].map(el => Object.fromEntries([...el.querySelectorAll('[data-c]')].map(i => [i.dataset.c, i.value.trim()]))).filter(e => e.nome);
+    if (!exercicios.length) return aviso('Inclua pelo menos um exercício');
+    if (exercicios.some(e => e.video && !youtube(e.video))) return aviso('Use um link do YouTube que comece com https://');
+    const e = S.editando, antiga = (e.user_id ? S.fichasDe : S.fichas).find(x => x.id === e.id);
+    await salvar('fichas', { id: e.id, user_id: e.user_id, dados: { nome: v.nome, origem: antiga?.dados.origem === 'auto' ? 'editada' : antiga?.dados.origem || 'manual', exercicios } });
+    if (e.user_id) { fechar(); aviso('Ficha salva para a pessoa'); } else await atualizar();
+  },
+  pesagem: async (v, f) => {
+    const dados = {};
+    for (const [k, t, , min, max] of CAMPOS) if (v[k]) { const n = num(v[k]); if (n === null || n < min || n > max) return aviso('Valor fora do esperado em ' + t); dados[k] = n; }
+    for (const [k] of TEXTOS) if (v[k]) dados[k] = v[k];
+    if (!dados.peso) return aviso('Informe pelo menos o peso');
+    await salvar('pesagens', { data: v.data, dados }); await atualizar(); aviso('Pesagem salva');
+  },
+  refeicao: async v => { const d = planoDados(), r = { nome: v.nome, itens: v.itens, troca: v.troca, kcal: num(v.kcal) || 0 }; S.ref >= 0 ? d.refeicoes[S.ref] = r : d.refeicoes.push(r); await salvarPlano(d); desenhar(); },
+  convidar: async v => { const r = await api('convidar', v); S.pessoas = (await api('pessoas')).pessoas; desenhar(); ACOES.convite({ dataset: { id: S.pessoas.find(p => p.codigo === r.codigo).id } }); },
+  perfil: async v => { S.user = (await api('atualizarPerfil', v)).user; desenhar(); aviso('Dados salvos'); },
+  senha: async (v, f) => { await api('trocarSenha', v); f.reset(); aviso('Senha trocada'); }
+};
+
+function tratar(e) {
+  console.error(e);
+  if (e.status === 401 && S.user) { S.user = null; desenhar(); }
+  aviso(e.message || 'Algo deu errado');
+}
+document.addEventListener('click', e => {
+  if (e.target.id === 'modal') return fechar();
+  const b = e.target.closest('[data-a]');
+  if (!b) return;
+  e.preventDefault();
+  Promise.resolve(ACOES[b.dataset.a](b)).catch(tratar);
+});
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  const f = e.target, botao = f.querySelector('button:not([type=button])');
+  if (f.ocupado) return;
+  f.ocupado = true; if (botao) botao.disabled = true;
+  FORMS[f.dataset.form](Object.fromEntries(new FormData(f)), f).catch(tratar).finally(() => { f.ocupado = false; if (botao) botao.disabled = false; });
+});
+document.addEventListener('input', e => {
+  const s = e.target.dataset.serie;
+  if (s) { const [i, j, c] = s.split(','), t = treinoAtual(); t.exercicios[i].series[j][c] = e.target.value; gravarTreino(t); }
+  const f = e.target.closest('[data-form=corrida]');
+  if (f) $('#pace').textContent = ritmo({ km: num(f.km.value), seg: segundos(f.tempo.value) }) + ' /km';
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.arquivo && t.files[0]) {
+    const a = t.files[0];
+    if (t.dataset.arquivo === 'imagem') lerImagem(a).catch(tratar);
+    else a.text().then(x => { const v = lerPesagem(x); formPesagem(v, 'Confira os valores do arquivo'); }).catch(tratar);
+    t.value = '';
+  }
+  if (t.hasAttribute('data-fator')) { const d = planoDados(); d.fator = +t.value; salvarPlano(d).then(desenhar).catch(tratar); }
+});
+addEventListener('hashchange', () => { if (S.user) ir().catch(tratar); });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); instalar = e; });
+
+async function criarExemplo() {
+  await api('criarAdmin', { nome: 'Visitante', email: 'visitante@exemplo.com', senha: 'exemplo123' });
+  const dia = n => { const d = new Date(); d.setDate(d.getDate() - n); return iso(d); };
+  for (const [n, km, seg, tipo] of [[1, 5.2, 1872, 'Leve'], [5, 9.4, 3520, 'Longão'], [9, 4, 1400, 'Tiro'], [16, 6, 2260, 'Leve']]) await registrar('corrida', dia(n), { km, seg, tipo });
+  for (const n of [2, 4, 8, 11, 15]) await registrar('musculacao', dia(n), { nome: 'Peito e tríceps', duracao_min: 52, exercicios: [{ nome: 'Supino reto', series: [{ reps: 10, kg: 40 }, { reps: 8, kg: 45 }] }] });
+  for (const f of montarTreino({ objetivo: 'Condicionar', nivel: 'Médio', dias: 3 }).fichas) await salvar('fichas', { dados: { ...f, origem: 'manual' } });
+  await salvar('pesagens', { data: dia(3), dados: { peso: 75, imc: 24.5, gordura: 20, musculo: 56, agua: 57, ossea: 3, gorduraVisceral: 8, tmb: 1650, idadeMetabolica: 35 } });
+}
+async function entrou() {
+  S.user = (await api('estado')).user; S.precisaAdmin = false; S.entrada = 'entrar';
+  await carregar();
+  if (location.hash.startsWith('#convite') || !location.hash) history.replaceState(null, '', '#inicio');
+  await ir();
+}
+(async () => {
+  try {
+    const e = await api('estado');
+    S.precisaAdmin = e.precisaAdmin;
+    if (location.hash.startsWith('#convite')) S.entrada = 'convite';
+    if (e.user && !location.hash.startsWith('#convite')) await entrou(); else desenhar();
+  } catch (e) {
+    $('#app').innerHTML = `<div class="entrada"><h1>Ritmo</h1><p>${esc(e.message)}</p><button class="btn" onclick="location.reload()">Tentar de novo</button></div>`;
+  }
+  if ('serviceWorker' in navigator && !DEMO) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
