@@ -193,11 +193,32 @@ function importarCorrida(texto) {
     <label>Observação<input name="obs" maxlength="120" value="Importada de arquivo GPX"></label><button class="btn">Salvar corrida</button></form>`);
 }
 
+/* ---------- atividade com cronômetro (funciona com a tela apagada) ---------- */
+const ATIVIDADES = ['Caminhada', 'Bicicleta', 'Natação', 'Futebol', 'Funcional', 'Outra'];
+let relogioCron = null;
+const cronLer = () => Guarda.ler(chave('cron'));
+const cronGravar = c => Guarda.gravar(chave('cron'), c);
+function cronMostrar() {
+  const c = cronLer(), el = document.getElementById('cron-tempo');
+  if (!c || !el) { clearInterval(relogioCron); relogioCron = null; return; }
+  el.textContent = tempo(Math.max(0, Math.floor((Date.now() - c.inicio) / 1000)));
+}
+function cartaoCron() {
+  const c = cronLer();
+  if (!c) return `<div class="card col"><h2>Outra atividade com cronômetro</h2><div class="mu pq">Aperte iniciar e finalizar: o app calcula o tempo e salva sozinho. Pode apagar a tela.</div>
+    <label>Atividade<select id="cron-atv">${ATIVIDADES.map(a => `<option>${a}</option>`).join('')}</select></label><button class="btn sec" data-a="cronIniciar">Iniciar cronômetro</button></div>`;
+  if (!relogioCron) relogioCron = setInterval(cronMostrar, 1000);
+  setTimeout(cronMostrar);
+  return `<div class="card col"><div class="topo"><h2>${esc(c.atividade)} em andamento</h2><span class="tag" style="color:var(--c1)">cronômetro</span></div>
+    <div style="text-align:center"><div class="num" style="font-size:48px;color:var(--c1)" id="cron-tempo">0:00</div><div class="mu pq">iniciado às ${new Date(c.inicio).toTimeString().slice(0, 5)}</div></div>
+    <button class="btn" data-a="cronFinalizar">Finalizar e salvar</button><button class="btn sec mini" data-a="cronDescartar">Descartar</button></div>`;
+}
+
 TELAS.corrida = () => {
   const c = S.registros.filter(x => x.tipo === 'corrida');
   const maior = Math.max(0, ...c.map(x => x.dados.km)), melhor = c.filter(x => x.dados.km >= 1).map(x => x.dados.seg / x.dados.km).sort((a, b) => a - b)[0];
   const [v, rot] = semanas(c, x => x.dados.km);
-  return topo('Corrida', 'Registrar atividade') + cartaoGps() + `<div class="card col"><h2>Importar do Strava</h2><div class="mu pq">Grave no Strava com a tela apagada. Depois, no site strava.com, abra a atividade, toque em ··· e em “Exportar GPX”.</div><label class="btn sec" style="flex-direction:row;color:var(--tx);font-size:14px">Escolher arquivo GPX<input type="file" data-arquivo="gpx" hidden></label></div><div class="duas"><form class="card col" data-form="corrida">
+  return topo('Corrida', 'Registrar atividade') + cartaoGps() + cartaoCron() + `<div class="card col"><h2>Importar do Strava</h2><div class="mu pq">Grave no Strava com a tela apagada. Depois, no site strava.com, abra a atividade, toque em ··· e em “Exportar GPX”.</div><label class="btn sec" style="flex-direction:row;color:var(--tx);font-size:14px">Escolher arquivo GPX<input type="file" data-arquivo="gpx" hidden></label></div><div class="duas"><form class="card col" data-form="corrida">
     <div class="lin iguais"><label>Distância (km)<input name="km" inputmode="decimal" placeholder="5,2" required></label><label>Tempo (min:seg)<input name="tempo" placeholder="31:12" required></label></div>
     <div class="lin iguais"><label>Tipo<select name="tipo"><option>Leve</option><option>Caminhada</option><option>Tiro</option><option>Longão</option><option>Prova</option></select></label><label>Data<input type="date" name="data" value="${hoje()}" max="${hoje()}" required></label></div>
     <label>Observação<input name="obs" maxlength="120"></label>
@@ -473,6 +494,14 @@ const ACOES = {
   fechar, sim: async () => { const f = S.sim; fechar(); await f(); },
   entrada: b => { S.entrada = b.dataset.v; telaEntrada(); },
   exemplo: async () => { await criarExemplo(); await entrou(); },
+  cronIniciar: () => { cronGravar({ atividade: document.getElementById('cron-atv')?.value || 'Outra', inicio: Date.now(), data: hoje() }); desenhar(); },
+  cronDescartar: () => confirmar('Descartar esta atividade?', () => { cronGravar(null); desenhar(); }),
+  cronFinalizar: async () => {
+    const c = cronLer(), min = Math.round((Date.now() - c.inicio) / 60000);
+    if (min < 1) return aviso('Menos de 1 minuto. Continue ou descarte.');
+    await registrar('outro', c.data, { atividade: c.atividade, min: Math.min(480, min), km: 0, obs: 'Registrada pelo cronômetro' });
+    cronGravar(null); await atualizar(); aviso(`${c.atividade} salva: ${min} min`);
+  },
   gpsIniciar: b => { gpsGravar({ tipo: b.dataset.v || 'Leve', data: hoje(), acum: 0, inicio: Date.now(), metros: 0, ultimo: null }); gpsLigar(); desenhar(); },
   gpsPausar: () => { const g = gpsLer(); g.acum += Date.now() - g.inicio; g.inicio = null; g.ultimo = null; gpsGravar(g); desenhar(); },
   gpsRetomar: () => { const g = gpsLer(); g.inicio = Date.now(); g.ultimo = null; gpsGravar(g); desenhar(); },
