@@ -26,7 +26,7 @@ const semanas = (lista, valor, n = 6) => { const ini = segunda(new Date()), v = 
 
 function descrever(r) {
   const d = r.dados;
-  if (r.tipo === 'corrida') return { t: 'Corrida ' + String(d.tipo || '').toLowerCase(), s: `${dataBR(r.data)} · ${br(d.km, 2)} km em ${tempo(d.seg)}`, v: ritmo(d) + '/km', c: 'var(--c1)' };
+  if (r.tipo === 'corrida') return { t: d.tipo === 'Caminhada' ? 'Caminhada' : 'Corrida ' + String(d.tipo || '').toLowerCase(), s: `${dataBR(r.data)} · ${br(d.km, 2)} km em ${tempo(d.seg)}`, v: ritmo(d) + '/km', c: 'var(--c1)' };
   if (r.tipo === 'musculacao') return { t: d.nome || 'Musculação', s: `${dataBR(r.data)} · ${d.duracao_min || 0} min`, v: br(volume(d), 0) + ' kg', c: 'var(--c2)' };
   return { t: d.atividade || 'Atividade', s: `${dataBR(r.data)} · ${d.min || 0} min${d.km ? ' · ' + br(d.km, 2) + ' km' : ''}`, v: '', c: 'var(--c3)' };
 }
@@ -150,10 +150,10 @@ function gpsMostrar() {
 }
 function cartaoGps() {
   const g = gpsLer();
-  if (!g) return `<div class="card col"><h2>Corrida com GPS</h2><div class="mu pq">O app mede distância, tempo e ritmo. Deixe a tela ligada e o app aberto durante a corrida.</div><button class="btn c1" data-a="gpsIniciar">${icone('corrida')}Iniciar corrida</button></div>`;
+  if (!g) return `<div class="card col"><h2>Corrida ou caminhada com GPS</h2><div class="mu pq">O app mede distância, tempo e ritmo. Deixe a tela ligada e o app aberto durante a corrida.</div><div class="lin iguais"><button class="btn c1" data-a="gpsIniciar" data-v="Leve">${icone('corrida')}Iniciar corrida</button><button class="btn sec" data-a="gpsIniciar" data-v="Caminhada">Iniciar caminhada</button></div></div>`;
   if (vigia === null) gpsLigar();
   setTimeout(gpsMostrar);
-  return `<div class="card col"><div class="topo"><h2>${g.inicio ? 'Correndo' : 'Corrida pausada'}</h2><span class="tag" style="color:var(--${g.inicio ? 'c1' : 'c3'})">${g.inicio ? 'GPS ligado' : 'pausa'}</span></div>
+  return `<div class="card col"><div class="topo"><h2>${g.tipo === 'Caminhada' ? (g.inicio ? 'Caminhando' : 'Caminhada pausada') : (g.inicio ? 'Correndo' : 'Corrida pausada')}</h2><span class="tag" style="color:var(--${g.inicio ? 'c1' : 'c3'})">${g.inicio ? 'GPS ligado' : 'pausa'}</span></div>
     <div style="text-align:center"><div class="num" style="font-size:56px;color:var(--c1)" id="gps-km">0</div><div class="mu">km</div></div>
     <div class="lin iguais" style="text-align:center"><div><div class="num" id="gps-tempo">0:00</div><div class="mu pq">tempo</div></div><div><div class="num" id="gps-ritmo">–</div><div class="mu pq">ritmo (min/km)</div></div></div>
     <div class="mu pq" id="gps-sinal" style="text-align:center">${esc(sinalGps)}</div>
@@ -179,7 +179,8 @@ function lerGpx(texto) {
       antes = ponto;
     }
   }
-  return metros >= 50 && seg > 0 ? { data: iso(new Date(inicio)), km: Math.round(metros / 10) / 100, seg: Math.round(seg) } : null;
+  const caminhada = /walk|hik|caminh/i.test(doc.getElementsByTagName('type')[0]?.textContent || '');
+  return metros >= 50 && seg > 0 ? { caminhada, data: iso(new Date(inicio)), km: Math.round(metros / 10) / 100, seg: Math.round(seg) } : null;
 }
 function importarCorrida(texto) {
   const c = lerGpx(texto);
@@ -188,7 +189,7 @@ function importarCorrida(texto) {
   abrir(`<h2>Confira a corrida importada</h2><form class="col" data-form="corrida">
     <label>Data<input type="date" name="data" value="${c.data}" max="${hoje()}" required></label>
     <div class="lin iguais"><label>Distância (km)<input name="km" inputmode="decimal" value="${String(c.km).replace('.', ',')}" required></label><label>Tempo em movimento<input name="tempo" value="${tempo(c.seg)}" required></label></div>
-    <label>Tipo<select name="tipo"><option>Leve</option><option>Tiro</option><option>Longão</option><option>Prova</option></select></label>
+    <label>Tipo<select name="tipo"><option>Leve</option><option ${c.caminhada ? 'selected' : ''}>Caminhada</option><option>Tiro</option><option>Longão</option><option>Prova</option></select></label>
     <label>Observação<input name="obs" maxlength="120" value="Importada de arquivo GPX"></label><button class="btn">Salvar corrida</button></form>`);
 }
 
@@ -198,7 +199,7 @@ TELAS.corrida = () => {
   const [v, rot] = semanas(c, x => x.dados.km);
   return topo('Corrida', 'Registrar atividade') + cartaoGps() + `<div class="card col"><h2>Importar do Strava</h2><div class="mu pq">Grave no Strava com a tela apagada. Depois, no site strava.com, abra a atividade, toque em ··· e em “Exportar GPX”.</div><label class="btn sec" style="flex-direction:row;color:var(--tx);font-size:14px">Escolher arquivo GPX<input type="file" data-arquivo="gpx" hidden></label></div><div class="duas"><form class="card col" data-form="corrida">
     <div class="lin iguais"><label>Distância (km)<input name="km" inputmode="decimal" placeholder="5,2" required></label><label>Tempo (min:seg)<input name="tempo" placeholder="31:12" required></label></div>
-    <div class="lin iguais"><label>Tipo<select name="tipo"><option>Leve</option><option>Tiro</option><option>Longão</option><option>Prova</option></select></label><label>Data<input type="date" name="data" value="${hoje()}" max="${hoje()}" required></label></div>
+    <div class="lin iguais"><label>Tipo<select name="tipo"><option>Leve</option><option>Caminhada</option><option>Tiro</option><option>Longão</option><option>Prova</option></select></label><label>Data<input type="date" name="data" value="${hoje()}" max="${hoje()}" required></label></div>
     <label>Observação<input name="obs" maxlength="120"></label>
     <div class="topo"><span class="mu">Ritmo calculado</span><span class="num" style="color:var(--c1)" id="pace">– /km</span></div><button class="btn">Salvar corrida</button></form>
     <div class="col"><div class="grade"><div class="card"><div class="num" style="color:var(--c1)">${br(maior, 2)}</div><div class="mu pq">maior (km)</div></div><div class="card"><div class="num" style="color:var(--ac)">${melhor ? tempo(Math.round(melhor)) : '–'}</div><div class="mu pq">melhor ritmo</div></div><div class="card"><div class="num" style="color:var(--c3)">${br(v[v.length - 1])}</div><div class="mu pq">km na semana</div></div></div>
@@ -472,15 +473,16 @@ const ACOES = {
   fechar, sim: async () => { const f = S.sim; fechar(); await f(); },
   entrada: b => { S.entrada = b.dataset.v; telaEntrada(); },
   exemplo: async () => { await criarExemplo(); await entrou(); },
-  gpsIniciar: () => { gpsGravar({ data: hoje(), acum: 0, inicio: Date.now(), metros: 0, ultimo: null }); gpsLigar(); desenhar(); },
+  gpsIniciar: b => { gpsGravar({ tipo: b.dataset.v || 'Leve', data: hoje(), acum: 0, inicio: Date.now(), metros: 0, ultimo: null }); gpsLigar(); desenhar(); },
   gpsPausar: () => { const g = gpsLer(); g.acum += Date.now() - g.inicio; g.inicio = null; g.ultimo = null; gpsGravar(g); desenhar(); },
   gpsRetomar: () => { const g = gpsLer(); g.inicio = Date.now(); g.ultimo = null; gpsGravar(g); desenhar(); },
-  gpsDescartar: () => confirmar('Descartar esta corrida?', () => { gpsGravar(null); gpsDesligar(); desenhar(); }),
+  gpsDescartar: () => confirmar('Descartar esta atividade?', () => { gpsGravar(null); gpsDesligar(); desenhar(); }),
   gpsFinalizar: async () => {
     const g = gpsLer(), seg = gpsSegundos(g), km = Math.round(g.metros / 10) / 100;
     if (km < .05 || !seg) return aviso('Distância muito curta para salvar. Continue ou descarte.');
-    await registrar('corrida', g.data, { km, seg, tipo: 'Leve', obs: 'Registrada pelo GPS' });
-    gpsGravar(null); gpsDesligar(); await atualizar(); aviso(`Corrida salva: ${br(km, 2)} km em ${tempo(seg)}`);
+    const tipo = g.tipo || 'Leve';
+    await registrar('corrida', g.data, { km, seg, tipo, obs: 'Registrada pelo GPS' });
+    gpsGravar(null); gpsDesligar(); await atualizar(); aviso(`${tipo === 'Caminhada' ? 'Caminhada salva' : 'Corrida salva'}: ${br(km, 2)} km em ${tempo(seg)}`);
   },
   sair: async () => { gpsDesligar(); await api('sair'); S.user = null; S.registros = []; S.fichas = []; S.pesagens = []; S.plano = null; S.meta = null; S.sugestao = null; location.hash = ''; desenhar(); },
   tema: b => { Guarda.gravar(chave('tema'), b.dataset.v); desenhar(); },
