@@ -80,6 +80,22 @@ TELAS.treino = () => {
     (S.fichas.length ? '' : `<div class="card">${vazio('Você ainda não tem fichas. Use “Montar automático” ou crie a sua.')}</div>`);
 };
 
+// cardio dentro do treino: um toque para começar e um para parar, sem digitar
+let relogioCardio = null;
+function cardioMostrar() {
+  const t = Guarda.ler(chave('treino')), el = document.getElementById('cardio-tempo');
+  if (!t?.cardio || t.cardio.fim || !el) { clearInterval(relogioCardio); relogioCardio = null; return; }
+  el.textContent = tempo(Math.max(0, Math.floor((Date.now() - t.cardio.inicio) / 1000)));
+}
+function cartaoCardio(t) {
+  const c = t.cardio;
+  if (!c) return `<div class="card col"><h2>Cardio (opcional)</h2><div class="mu pq">Toque para começar e, ao terminar, em Parar. Ele entra sozinho quando você finalizar o treino.</div><div class="lin iguais">${['Caminhada', 'Corrida', 'Bicicleta'].map(a => `<button class="btn sec mini" data-a="cardioIniciar" data-v="${a}">${a}</button>`).join('')}</div></div>`;
+  if (c.fim) return `<div class="card col"><div class="topo"><div><h2>${esc(c.atividade)}</h2><div class="mu pq">${Math.max(1, Math.round((c.fim - c.inicio) / 60000))} min feitos. Entra ao finalizar o treino.</div></div><button class="btn sec mini" data-a="cardioRemover">Remover</button></div></div>`;
+  if (!relogioCardio) relogioCardio = setInterval(cardioMostrar, 1000);
+  setTimeout(cardioMostrar);
+  return `<div class="card col"><div class="topo"><h2>${esc(c.atividade)} em andamento</h2><span class="tag" style="color:var(--c1)">cardio</span></div><div style="text-align:center"><div class="num" style="font-size:40px;color:var(--c1)" id="cardio-tempo">0:00</div></div><button class="btn sec" data-a="cardioParar">Parar cardio</button></div>`;
+}
+
 TELAS.treinar = () => {
   const t = Guarda.ler(chave('treino'));
   if (!t) return TELAS.treino();
@@ -87,6 +103,7 @@ TELAS.treinar = () => {
     ${e.series.map((s, j) => `<div class="serie"><span class="mu">${j + 1}ª</span><input aria-label="Repetições da série ${j + 1}" data-serie="${i},${j},reps" value="${esc(s.reps)}" inputmode="numeric" placeholder="reps"><input aria-label="Carga em kg da série ${j + 1}" data-serie="${i},${j},kg" value="${esc(s.kg)}" inputmode="decimal" placeholder="kg"><button class="ok" data-a="serie" data-i="${i}" data-j="${j}" aria-pressed="${!!s.ok}" aria-label="Série ${j + 1} feita">✓</button></div>`).join('')}
     <button class="btn sec mini" data-a="maisSerie" data-i="${i}">+ Série</button></div>`).join('') +
     `<div class="card descanso" id="descanso" hidden><div class="topo"><div><div class="mu pq">Descanso</div><div class="num" style="color:var(--ac)" id="seg"></div></div><div><button class="btn sec mini" data-a="mais15">+15 s</button> <button class="btn sec mini" data-a="pular">Pular</button></div></div></div>
+    ${cartaoCardio(t)}
     <button class="btn" data-a="finalizar">Finalizar treino</button><button class="btn sec" data-a="descartar">Descartar</button>`;
 };
 
@@ -540,11 +557,16 @@ const ACOES = {
   mais15: () => S.fim += 15000,
   pular: () => { clearInterval(cronometro); $('#descanso').hidden = true; },
   descartar: () => confirmar('Descartar este treino?', () => { gravarTreino(null); location.hash = 'treino'; }),
+  cardioIniciar: b => { const t = treinoAtual(); t.cardio = { atividade: b.dataset.v, inicio: Date.now() }; gravarTreino(t); desenhar(); },
+  cardioParar: () => { const t = treinoAtual(); t.cardio.fim = Date.now(); gravarTreino(t); desenhar(); },
+  cardioRemover: () => { const t = treinoAtual(); delete t.cardio; gravarTreino(t); desenhar(); },
   finalizar: async () => {
     const t = treinoAtual(), feitos = t.exercicios.map(e => ({ nome: e.nome, series: e.series.filter(s => s.ok) })).filter(e => e.series.length);
-    if (!feitos.length) return aviso('Marque pelo menos uma série feita (✓)');
-    await registrar('musculacao', hoje(), { nome: t.nome, duracao_min: Math.min(300, Math.max(1, Math.round((Date.now() - t.inicio) / 60000))), exercicios: feitos });
-    gravarTreino(null); await carregar(); location.hash = 'inicio'; aviso('Treino salvo. Bom trabalho!');
+    const c = t.cardio, cardioMin = c ? Math.round(((c.fim || Date.now()) - c.inicio) / 60000) : 0;
+    if (!feitos.length && cardioMin < 1) return aviso('Marque pelo menos uma série feita (✓) ou faça um cardio');
+    if (feitos.length) await registrar('musculacao', hoje(), { nome: t.nome, duracao_min: Math.min(300, Math.max(1, Math.round((Date.now() - t.inicio) / 60000))), exercicios: feitos });
+    if (cardioMin >= 1) await registrar('outro', hoje(), { atividade: c.atividade, min: Math.min(480, cardioMin), km: 0, obs: 'Cardio do treino' });
+    gravarTreino(null); await carregar(); location.hash = 'inicio'; aviso(cardioMin >= 1 ? `Treino e ${c.atividade.toLowerCase()} salvos (${cardioMin} min). Bom trabalho!` : 'Treino salvo. Bom trabalho!');
   },
   digitar: () => formPesagem({}, 'Digitar pesagem'),
   sexo: async b => { await salvar('planos', { id: S.meta?.id, data: hoje(), dados: { ...S.meta?.dados, tipo: 'meta', sexo: b.dataset.v } }); await carregar(); const y = scrollY; desenhar(); scrollTo(0, y); },
