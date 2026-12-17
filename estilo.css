@@ -77,3 +77,6 @@ iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px}
 
 #rede{position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:9;background:var(--c3);color:var(--on);font-weight:700;font-size:12px;border-radius:20px;padding:3px 12px;white-space:nowrap;pointer-events:none}
 #rede[hidden]{display:none}
+
+[data-tema=cinema]{--bg:#000;--sf:#141414;--sf2:#232323;--ln:#333;--tx:#fff;--mu:#b3b3b3;--ac:#c8101a;--c1:#46d369;--c2:#f5c518;--c3:#ff7a45;--on:#fff}
+[data-tema=cinema] .btn:not(.sec):not(.c1){background:linear-gradient(180deg,#c8101a,#7d0a11);box-shadow:0 4px 14px rgba(125,10,17,.55)}
