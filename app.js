@@ -56,6 +56,11 @@ async function salvarPlano(d) { const r = await salvar('planos', { id: S.plano?.
 
 /* ---------- telas ---------- */
 const TELAS = {};
+// lembrete automático: passou de 30 dias sem backup (ou nunca fez e já tem registros)
+function avisoBackup() {
+  const ult = Guarda.ler(chave('backup')), dias = ult ? Math.floor((Date.now() - new Date(ult + 'T12:00:00')) / 864e5) : (S.registros.length >= 5 ? 99 : 0);
+  return dias >= 30 ? `<div class="card col"><b>Faça uma cópia de segurança</b><div class="mu pq">${ult ? 'Faz ' + dias + ' dias do último backup.' : 'Você ainda não baixou nenhum backup.'} Leva 2 segundos.</div><button class="btn sec mini" data-a="backup">Baixar backup</button></div>` : '';
+}
 TELAS.inicio = () => {
   const r = S.registros, ini = segunda(new Date()), mes = hoje().slice(0, 7), doMes = r.filter(x => x.data.startsWith(mes));
   const semana = Array.from({ length: 7 }, (_, i) => { const d = new Date(ini); d.setDate(d.getDate() + i); return r.filter(x => x.data === iso(d)); });
@@ -63,7 +68,7 @@ TELAS.inicio = () => {
   const min = doMes.reduce((a, x) => a + (x.tipo === 'corrida' ? x.dados.seg / 60 : x.dados.duracao_min || x.dados.min || 0), 0);
   const [v, rot] = semanas(r, () => 1);
   return topo('Olá, ' + S.user.nome.split(' ')[0], new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })) +
-    proximaPesagem() + `<div class="card"><div class="topo"><h2>Meta da semana</h2><b style="color:var(--ac)">${feitos} de ${S.user.meta} dias</b></div><div class="dias" style="margin-top:10px">${semana.map((x, i) => `<div>${['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'][i]}<i style="${x.length ? 'background:var(--' + (x[0].tipo === 'corrida' ? 'c1' : x[0].tipo === 'musculacao' ? 'c2' : 'c3') + ')' : ''}" title="${x.length ? x.length + ' atividade(s)' : 'sem atividade'}"></i></div>`).join('')}</div></div>
+    proximaPesagem() + avisoBackup() + `<div class="card"><div class="topo"><h2>Meta da semana</h2><b style="color:var(--ac)">${feitos} de ${S.user.meta} dias</b></div><div class="dias" style="margin-top:10px">${semana.map((x, i) => `<div>${['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'][i]}<i style="${x.length ? 'background:var(--' + (x[0].tipo === 'corrida' ? 'c1' : x[0].tipo === 'musculacao' ? 'c2' : 'c3') + ')' : ''}" title="${x.length ? x.length + ' atividade(s)' : 'sem atividade'}"></i></div>`).join('')}</div></div>
     <div class="grade"><div class="card"><div class="num" style="color:var(--c2)">${doMes.filter(x => x.tipo === 'musculacao').length}</div><div class="mu pq">treinos no mês</div></div><div class="card"><div class="num" style="color:var(--c1)">${br(doMes.filter(x => x.tipo === 'corrida').reduce((a, x) => a + x.dados.km, 0))}</div><div class="mu pq">km no mês</div></div><div class="card"><div class="num" style="color:var(--c3)">${Math.floor(min / 60)}h${String(Math.round(min % 60)).padStart(2, '0')}</div><div class="mu pq">tempo ativo</div></div></div>
     <div class="lin iguais"><a class="btn" href="#treino">${icone('treino')}Iniciar treino</a><a class="btn c1" href="#corrida">${icone('corrida')}Registrar corrida</a></div>
     <div class="duas"><div class="card col"><h2>Atividades por semana</h2>${barras(v, rot)}</div><div class="card"><h2>Últimas atividades</h2>${r.slice(0, 4).map(x => linhaReg(x)).join('') || vazio('Nada registrado ainda. Comece por um treino ou uma corrida.')}</div></div>`;
@@ -99,7 +104,7 @@ function cartaoCardio(t) {
 TELAS.treinar = () => {
   const t = Guarda.ler(chave('treino'));
   if (!t) return TELAS.treino();
-  return topo(t.nome, 'Treino em andamento') + t.exercicios.map((e, i) => `<div class="card col"><div class="topo"><div><h2>${esc(e.nome)}</h2><div class="mu pq">${e.ultima ? 'última vez: ' + esc(e.ultima) + ' kg' : 'primeira vez'}</div></div><button class="btn sec mini" data-a="video" data-t="1" data-i="${i}">▶ Vídeo</button></div>
+  return topo(t.nome, 'Treino em andamento') + t.exercicios.map((e, i) => `<div class="card col"><div class="topo"><div><h2>${esc(e.nome)}</h2><div class="mu pq">${e.ultima ? 'última vez: ' + esc(e.ultima) + ' kg' : 'primeira vez'}</div>${e.sobe ? `<div class="pq" style="color:var(--c1)">↑ Você bateu todas as séries. Sugerimos subir ${br(e.sobe)} kg.</div>` : ''}</div><button class="btn sec mini" data-a="video" data-t="1" data-i="${i}">▶ Vídeo</button></div>
     ${e.series.map((s, j) => `<div class="serie"><span class="mu">${j + 1}ª</span><input aria-label="Repetições da série ${j + 1}" data-serie="${i},${j},reps" value="${esc(s.reps)}" inputmode="numeric" placeholder="reps"><input aria-label="Carga em kg da série ${j + 1}" data-serie="${i},${j},kg" value="${esc(s.kg)}" inputmode="decimal" placeholder="kg"><button class="ok" data-a="serie" data-i="${i}" data-j="${j}" aria-pressed="${!!s.ok}" aria-label="Série ${j + 1} feita">✓</button></div>`).join('')}
     <button class="btn sec mini" data-a="maisSerie" data-i="${i}">+ Série</button></div>`).join('') +
     `<div class="card descanso" id="descanso" hidden><div class="topo"><div><div class="mu pq">Descanso</div><div class="num" style="color:var(--ac)" id="seg"></div></div><div><button class="btn sec mini" data-a="mais15">+15 s</button> <button class="btn sec mini" data-a="pular">Pular</button></div></div></div>
@@ -392,6 +397,7 @@ TELAS.conta = () => topo('Cores e conta', S.user.email) +
   <div class="duas"><form class="card col" data-form="perfil"><h2>Seus dados</h2><label>Nome<input name="nome" value="${esc(S.user.nome)}" required></label><label>Meta de dias ativos por semana<input name="meta" type="number" min="1" max="7" value="${S.user.meta}"></label><button class="btn">Salvar</button></form>
   <form class="card col" data-form="senha"><h2>Trocar senha</h2><label>Senha atual<input name="atual" type="password" required autocomplete="current-password"></label><label>Nova senha (mínimo 8)<input name="nova" type="password" required minlength="8" autocomplete="new-password"></label><button class="btn sec">Trocar senha</button></form></div>
   <div class="card col"><h2>Instalar no celular ou computador</h2>${instalar ? '<button class="btn" data-a="instalar">Instalar agora</button>' : ''}<div class="mu">Android ou computador: no Chrome, menu ⋮ e “Instalar app”.<br>iPhone: no Safari, botão Compartilhar e “Adicionar à Tela de Início”.</div></div>
+  <div class="card col"><h2>Cópia de segurança</h2><div class="mu">Baixa um arquivo com seus treinos, corridas, fichas, pesagens e alimentação. Último backup: ${(() => { const d = Guarda.ler(chave('backup')); return d ? dataBR(d) : 'nunca'; })()}.</div><button class="btn sec" data-a="backup">Baixar backup agora</button></div>
   <button class="btn sec" data-a="compartilhar">Compartilhar o app</button><button class="btn sec" data-a="sair">Sair</button>`;
 
 function telaEntrada() {
@@ -546,13 +552,20 @@ const ACOES = {
   iniciar: b => {
     const f = S.fichas.find(x => x.id === b.dataset.id).dados;
     const comeca = () => {
-      const ultima = n => { for (const r of S.registros) { const e = r.tipo === 'musculacao' && r.dados.exercicios.find(x => x.nome === n); if (e) return Math.max(...e.series.map(s => num(s.kg) || 0)) || ''; } return ''; };
-      gravarTreino({ nome: f.nome, inicio: Date.now(), exercicios: f.exercicios.map(e => { const u = ultima(e.nome); return { nome: e.nome, video: e.video, ultima: u, series: Array.from({ length: Math.min(12, parseInt(e.series) || 3) }, () => ({ reps: parseInt(e.reps) || '', kg: e.carga || u, ok: false })) }; }) });
+      const ultimo = n => { for (const r of S.registros) { const e = r.tipo === 'musculacao' && r.dados.exercicios.find(x => x.nome === n); if (e) return e; } return null; };
+      // bateu todas as repetições da ficha com a mesma carga? então sugere subir um pouco
+      const sugestao = (e, ult) => {
+        if (!ult) return { u: '', passo: 0 };
+        const u = Math.max(...ult.series.map(s => num(s.kg) || 0)) || '', alvo = Math.max(...(String(e.reps).match(/\d+/g) || [0]).map(Number));
+        const bateu = u && alvo && ult.series.length >= Math.min(12, parseInt(e.series) || 3) && ult.series.every(s => (num(s.reps) || 0) >= alvo && (num(s.kg) || 0) === u);
+        return { u, passo: bateu ? (u >= 40 ? 2.5 : u >= 10 ? 2 : 1) : 0 };
+      };
+      gravarTreino({ nome: f.nome, inicio: Date.now(), exercicios: f.exercicios.map(e => { const { u, passo } = sugestao(e, ultimo(e.nome)), kg = e.carga || (passo ? u + passo : u); return { nome: e.nome, video: e.video, ultima: u, sobe: e.carga ? 0 : passo, series: Array.from({ length: Math.min(12, parseInt(e.series) || 3) }, () => ({ reps: parseInt(e.reps) || '', kg, ok: false })) }; }) });
       location.hash === '#treinar' ? desenhar() : location.hash = 'treinar';
     };
     treinoAtual() ? confirmar('Há um treino em andamento. Substituir?', comeca) : comeca();
   },
-  serie: b => { const t = treinoAtual(), s = t.exercicios[b.dataset.i].series[b.dataset.j]; s.ok = !s.ok; gravarTreino(t); b.setAttribute('aria-pressed', s.ok); if (s.ok) descansar(60); },
+  serie: b => { const t = treinoAtual(), s = t.exercicios[b.dataset.i].series[b.dataset.j]; s.ok = !s.ok; gravarTreino(t); b.setAttribute('aria-pressed', s.ok); if (s.ok) { const ex = t.exercicios, ultima = +b.dataset.i === ex.length - 1 && +b.dataset.j === ex[ex.length - 1].series.length - 1, r = num(s.reps) || 10; if (!ultima) descansar(r <= 6 ? 120 : r <= 12 ? 75 : 60); } },
   maisSerie: b => { const t = treinoAtual(), l = t.exercicios[b.dataset.i].series; l.push({ ...l[l.length - 1], ok: false }); gravarTreino(t); const y = scrollY; desenhar(); scrollTo(0, y); },
   mais15: () => S.fim += 15000,
   pular: () => { clearInterval(cronometro); $('#descanso').hidden = true; },
@@ -567,6 +580,12 @@ const ACOES = {
     if (feitos.length) await registrar('musculacao', hoje(), { nome: t.nome, duracao_min: Math.min(300, Math.max(1, Math.round((Date.now() - t.inicio) / 60000))), exercicios: feitos });
     if (cardioMin >= 1) await registrar('outro', hoje(), { atividade: c.atividade, min: Math.min(480, cardioMin), km: 0, obs: 'Cardio do treino' });
     gravarTreino(null); await carregar(); location.hash = 'inicio'; aviso(cardioMin >= 1 ? `Treino e ${c.atividade.toLowerCase()} salvos (${cardioMin} min). Bom trabalho!` : 'Treino salvo. Bom trabalho!');
+  },
+  backup: () => {
+    const dados = { app: 'Ritmo', gerado: new Date().toISOString(), usuario: S.user.nome, registros: S.registros.map(({ tipo, ...x }) => x), fichas: S.fichas, pesagens: S.pesagens, plano: S.plano, meta: S.meta };
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(dados, null, 1)], { type: 'application/json' }));
+    a.download = `ritmo-backup-${hoje()}.json`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    Guarda.gravar(chave('backup'), hoje()); aviso('Backup baixado'); desenhar();
   },
   digitar: () => formPesagem({}, 'Digitar pesagem'),
   sexo: async b => { await salvar('planos', { id: S.meta?.id, data: hoje(), dados: { ...S.meta?.dados, tipo: 'meta', sexo: b.dataset.v } }); await carregar(); const y = scrollY; desenhar(); scrollTo(0, y); },
