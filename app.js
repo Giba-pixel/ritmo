@@ -172,7 +172,7 @@ function gpsMostrar() {
 }
 function cartaoGps() {
   const g = gpsLer();
-  if (!g) return `<div class="card col"><h2>Corrida ou caminhada com GPS</h2><div class="mu pq">O app mede distância, tempo e ritmo. Deixe a tela ligada e o app aberto durante a corrida.</div><div class="lin iguais"><button class="btn c1" data-a="gpsIniciar" data-v="Leve">${icone('corrida')}Iniciar corrida</button><button class="btn sec" data-a="gpsIniciar" data-v="Caminhada">Iniciar caminhada</button></div></div>`;
+  if (!g) return `<div class="card col"><h2>Corrida ou caminhada com GPS</h2><div class="mu pq">O app mede distância, tempo e ritmo e salva tudo sozinho ao finalizar. Use no celular, ao ar livre. Deixe o app aberto durante a atividade.</div><div class="lin iguais"><button class="btn c1" data-a="gpsIniciar" data-v="Leve">${icone('corrida')}Iniciar corrida</button><button class="btn sec" data-a="gpsIniciar" data-v="Caminhada">Iniciar caminhada</button></div></div>`;
   if (vigia === null) gpsLigar();
   setTimeout(gpsMostrar);
   return `<div class="card col"><div class="topo"><h2>${g.tipo === 'Caminhada' ? (g.inicio ? 'Caminhando' : 'Caminhada pausada') : (g.inicio ? 'Correndo' : 'Corrida pausada')}</h2><span class="tag" style="color:var(--${g.inicio ? 'c1' : 'c3'})">${g.inicio ? 'GPS ligado' : 'pausa'}</span></div>
@@ -216,7 +216,7 @@ function importarCorrida(texto) {
 }
 
 /* ---------- atividade com cronômetro (funciona com a tela apagada) ---------- */
-const ATIVIDADES = ['Caminhada', 'Bicicleta', 'Natação', 'Futebol', 'Funcional', 'Outra'];
+const ATIVIDADES = ['Bicicleta', 'Natação', 'Futebol', 'Funcional', 'Outra'];
 let relogioCron = null;
 const cronLer = () => Guarda.ler(chave('cron'));
 const cronGravar = c => Guarda.gravar(chave('cron'), c);
@@ -227,7 +227,7 @@ function cronMostrar() {
 }
 function cartaoCron() {
   const c = cronLer();
-  if (!c) return `<div class="card col"><h2>Outra atividade com cronômetro</h2><div class="mu pq">Aperte iniciar e finalizar: o app calcula o tempo e salva sozinho. Pode apagar a tela.</div>
+  if (!c) return `<div class="card col"><h2>Outra atividade com cronômetro</h2><div class="mu pq">Para atividades sem distância. Aperte iniciar e finalizar: o app calcula o tempo e salva sozinho. Pode apagar a tela. Para caminhada e corrida, use o GPS acima.</div>
     <label>Atividade<select id="cron-atv">${ATIVIDADES.map(a => `<option>${a}</option>`).join('')}</select></label><button class="btn sec" data-a="cronIniciar">Iniciar cronômetro</button></div>`;
   if (!relogioCron) relogioCron = setInterval(cronMostrar, 1000);
   setTimeout(cronMostrar);
@@ -531,8 +531,13 @@ const ACOES = {
   gpsDescartar: () => confirmar('Descartar esta atividade?', () => { gpsGravar(null); gpsDesligar(); desenhar(); }),
   gpsFinalizar: async () => {
     const g = gpsLer(), seg = gpsSegundos(g), km = Math.round(g.metros / 10) / 100;
-    if (km < .05 || !seg) return aviso('Distância muito curta para salvar. Continue ou descarte.');
-    const tipo = g.tipo || 'Leve';
+    const tipo = g.tipo || 'Leve', nome = tipo === 'Caminhada' ? 'Caminhada' : 'Corrida';
+    if (!seg) return aviso('Nada para salvar ainda. Continue ou descarte.');
+    if (km < .05) { // o GPS não captou distância (tela apagada o tempo todo, sinal fraco, computador): não perde o tempo
+      if (seg < 60) return aviso('Menos de 1 minuto. Continue ou descarte.');
+      await registrar('outro', g.data, { atividade: nome, min: Math.min(480, Math.round(seg / 60)), km: 0, obs: 'O GPS não captou a distância. Só o tempo foi salvo.' });
+      gpsGravar(null); gpsDesligar(); await atualizar(); return aviso(`${nome} salva só com o tempo (${tempo(seg)}): o GPS não captou distância`);
+    }
     await registrar('corrida', g.data, { km, seg, tipo, obs: 'Registrada pelo GPS' });
     gpsGravar(null); gpsDesligar(); await atualizar(); aviso(`${tipo === 'Caminhada' ? 'Caminhada salva' : 'Corrida salva'}: ${br(km, 2)} km em ${tempo(seg)}`);
   },
